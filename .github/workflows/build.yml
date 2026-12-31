@@ -1,0 +1,64 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 17
+      # Also checks that the Gradle wrapper is a genuine one.
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+      - run: ./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleRelease
+
+  # Pushing a tag such as v1.2.0 publishes that version. Installed copies find it by themselves.
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check the tag matches the app's version
+        run: grep -qxF "val appVersion = \"${GITHUB_REF_NAME#v}\"" app/build.gradle.kts
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 17
+      # No cache: a published build uses nothing left behind by other runs.
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          cache-disabled: true
+      - name: Build and sign
+        env:
+          KEYSTORE_BASE64: ${{ secrets.PELODASH_KEYSTORE_BASE64 }}
+          PELODASH_KEYSTORE_PASSWORD: ${{ secrets.PELODASH_KEYSTORE_PASSWORD }}
+        run: |
+          test -n "$KEYSTORE_BASE64" || { echo "::error::The PELODASH_KEYSTORE_BASE64 secret is not set"; exit 1; }
+          export PELODASH_KEYSTORE="$RUNNER_TEMP/release.jks"
+          trap 'rm -f "$PELODASH_KEYSTORE"' EXIT
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$PELODASH_KEYSTORE"
+          ./gradlew --no-configuration-cache :app:assembleRelease
+          cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/pelodash-$GITHUB_REF_NAME.apk"
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" "$RUNNER_TEMP/pelodash-$GITHUB_REF_NAME.apk" --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes
