@@ -1,0 +1,5 @@
+<!-- The gauge from the app icon, without its disc. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="48dp" android:height="48dp" android:viewportWidth="36" android:viewportHeight="36">
+    <path android:strokeColor="#FF39D98A" android:strokeWidth="4" android:strokeLineCap="round" android:pathData="M6,28a14,14 0 1,1 24,0" />
+    <path android:strokeColor="#FFFFC53D" android:strokeWidth="4" android:strokeLineCap="round" android:pathData="M18,21L25,13" />
+</vector>

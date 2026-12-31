@@ -1,0 +1,4 @@
+<resources>
+    <string name="home_button_label">PeloDash home icon</string>
+    <string name="home_button_description">Shows the PeloDash icon on the tablet\'s Home button. It cannot read the screen or see what you type or touch.</string>
+</resources>
