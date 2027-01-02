@@ -3,7 +3,7 @@
     python build.py                     all of it, about a minute
     python build.py --no-images         skip the pictures
     python build.py --ranges            try 17 other sets of sizes, about a minute
-    python build.py --set knob_d=63 --out /tmp/try     try a value, write elsewhere
+    python build.py --set neck_w=36 --out /tmp/try     try a value, write elsewhere
 
 Exits with 1 if any check fails.
 """
@@ -59,16 +59,15 @@ def main():
     checks.check_fit(rep, items)
     print(f"\n{'ALL CHECKS PASSED' if not rep.failed else str(rep.failed) + ' CHECKS FAILED'}"
           f"  ({time.time() - start:.0f} s)")
-    print("These checks cover the drawing only. Every bike size in params.py is still a guess.")
+    print("These checks cover the drawing only. The neck and frame in params.py are scaled from photos.")
     return 1 if rep.failed else 0
 
 
 # Bike sizes to try, and whether params.py must refuse them.
-CASES = [("knob_d=45", 1), ("knob_d=75", 1), ("motor_len=20 shaft_len=20", 1), ("motor_len=34", 1),
-         ("motor_len=48", 1), ("shaft_len=30 shaft_flat=0", 1), ("tube_tilt=-15 tube_top_z=-82", 1), ("tube_tilt=10 tube_top_z=-82", 1),
-         ("tube_shape=flat tube_w=40 tube_h=80", 1), ("tube_w=70 tube_h=40", 1), ("tube_top_z=-90", 1),
-         ("brake_travel=10 tube_top_z=-55 motor_len=34", 1), ("knob_lift=0", 1),
-         ("tube_top_z=-55", 0), ("tube_tilt=-15", 0), ("brake_travel=40", 0), ("knob_d=80", 0)]
+CASES = [("knob_across=57.5", 1), ("knob_across=60", 1), ("motor_len=20 shaft_len=20", 1), ("motor_len=34", 1),
+         ("motor_len=48", 1), ("shaft_len=30 shaft_flat=0", 1), ("neck_w=30 bend_w=34", 1), ("neck_w=38 bend_w=48", 1),
+         ("neck_w=42 bend_w=56", 1), ("front_slope=30", 1), ("front_slope=40", 1), ("saddle=11", 1), ("bend_back=32 bend=44", 1),
+         ("front_slope=48", 0), ("saddle=3", 0), ("gear_up=56", 0), ("knob_across=70", 0)]
 
 
 def ranges():

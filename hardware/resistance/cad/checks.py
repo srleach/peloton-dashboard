@@ -92,16 +92,26 @@ def check_fit(rep, items):
     drive = M["pinion"] + M["motor_shaft"]
 
     print("\n3. Brake press: bike knob and push knob move down. Ring, motor and case stay still")
-    heights = [float(h) for h in np.append(np.arange(p.knob_lift, -p.drop, -2.5), -p.drop)]
+    heights = [float(h) for h in np.append(np.arange(0.0, -p.brake_travel, -2.5), -p.brake_travel)]
     for dx, dy in ((0, 0), (.35, 0), (-.25, .25)):
         worst = max(overlap(press.translate((dx, dy, h)), ring + fixed + drive) for h in heights)
-        rep.line(worst <= tol, f"{len(heights)} heights from +{p.knob_lift:g} to -{p.drop:g} mm, {math.hypot(dx, dy):.2f} mm off centre: "
+        rep.line(worst <= tol, f"{len(heights)} heights from 0 to -{p.brake_travel:g} mm, {math.hypot(dx, dy):.2f} mm off centre: "
                  f"overlap {worst:.3f} mm3")
-    g = min(gap(press.translate((0, 0, h)), fixed) for h in (p.knob_lift, 0, -p.brake_travel, -p.drop))
-    rep.line(g >= .8, f"smallest gap to the case, motor and tube: {g:.2f} mm (needs 0.8)")
+    red = M["push_knob"]
+    g = min(gap(red.translate((0, 0, h)), fixed) for h in (0, -p.brake_travel / 2, -p.brake_travel))
+    rep.line(g >= .8, f"smallest gap from the red knob to the case, motor and frame: {g:.2f} mm (needs 0.8)")
+    g = gap(red.translate((0, 0, -p.brake_travel)), M["frame"])
+    rep.line(g >= 3, f"fully pressed, the red knob stays {g:.1f} mm off the front tube (needs 3, as the tube is scaled from a photo)")
+    deep = p.brake_travel + 3                              # the collar can move, so do not rely on it as the stop
+    v = overlap(press.translate((0, 0, -deep)), case + M["motor"] + ring + drive)
+    rep.line(v <= tol, f"3 mm past the full press, neither knob touches the case or gears: overlap {v:.3f} mm3. The case never stops the brake")
+    v = overlap(press.translate((0, 0, -p.brake_travel - 6)), case)
+    rep.line(v > 1, f"control: 6 mm past the full press must touch, and does ({v:.0f} mm3)")
     left = p.push_top - p.drop - p.case_top
     rep.line(left >= p.proud - .01, f"{p.margin:g} mm past the full press, the push knob still stands {left:.1f} mm above the case")
-    rep.line(p.push_bot + p.knob_lift < p.gear_z0, "the push knob still fills the ring at its highest position")
+    rep.line(p.push_bot < p.gear_z0, "the push knob fills the whole ring at rest")
+    rep.line(gap(M["collar"] + M["rod"], case) >= 2, "the case does not touch the collar or the rod")
+    rep.line(gap(ring + drive + M["motor"], M["frame"]) >= 5, f"gears and motor clear the frame by {gap(ring + drive + M['motor'], M['frame']):.1f} mm")
     rest = gap(M["knob"], join([M["push_knob"] ^ m3.Manifold.cylinder(40, 20, 20, 64)]))
     rep.line(rest < .02, f"the push knob stands on the bike's knob, so the press goes straight to it: gap {rest:.2f} mm")
 
@@ -129,32 +139,38 @@ def check_fit(rep, items):
     rep.line(True, f"{p.ring_teeth}:{p.pinion_teeth} teeth, {p.ring_teeth / p.pinion_teeth:.2f} motor turns for each knob turn")
 
     print("\n5. Putting it together: each half slides in from its own side, with ring, motor and knob in place")
-    inside = join([M["knob"], M["push_knob"], ring, drive, M["motor"], M["tube"]])
-    for n, s in (("case_left", -1), ("case_right", 1)):
+    inside = join([M["knob"], M["push_knob"], ring, drive, M["motor"], M["collar"], M["frame"]])
+    for n, s in (("case_left", 1), ("case_right", -1)):
         worst = max(overlap(M[n].translate((s * d, 0, 0)), inside) for d in (.5, 2, 5, 10, 15, 20, 30, 45, 60))
         rep.line(worst <= tol, f"{n}: overlap on the way in {worst:.3f} mm3")
-    g = (p.push_r + .3 - p.ridge_r) - p.knob_d / 2
+    g = (p.push_r + .3 - p.ridge_r) - p.knob_tip
     rep.line(g > 1, f"the ring passes over the bike's knob with {g:.1f} mm to spare a side")
 
     print("\n6. Knees and hands")
     bb = case.bounding_box()
     rep.line(bb[3] <= p.shell_r + .1, f"at the knob the case reaches {bb[3]:.1f} mm from the centre line; the bare knob reaches {p.knob_d / 2:.1f}")
-    print(f"      Beside the motor it reaches {p.body_half:.1f} mm; the tube reaches {p.tube_w / 2:.1f}")
-    print(f"      The red knob stands {p.push_top:.0f} mm above the bike's knob. The case runs from y {bb[1]:.0f} to {bb[4]:.0f}")
+    print(f"      Beside the motor it reaches {p.body_half:.1f} mm")
+    print(f"      The red knob stands {p.push_top:.0f} mm above the bike's knob. The case runs from y {bb[1]:.0f} to {bb[4]:.0f}, so it ends {bb[4] - p.knob_d / 2:.0f} mm behind the knob")
     hand = to_manifold(to_trimesh(q.box(-90, 90, -45, 45, p.push_top, p.push_top + 20)))
     worst = 0
     for a in range(0, 180, 30):
-        worst = max(worst, max(overlap(hand.rotate((0, 0, a)).translate((0, 0, -float(h))), fixed) for h in np.linspace(5, p.brake_travel + 5, 4)))
-    rep.line(worst <= tol, f"flat hand, 180 x 90 mm, 6 directions, pressed {p.brake_travel + 5:g} mm: overlap with the case {worst:.3f} mm3")
+        worst = max(worst, max(overlap(hand.rotate((0, 0, a)).translate((0, 0, -float(h))), fixed) for h in np.linspace(5, p.brake_travel, 4)))
+    rep.line(worst <= tol, f"flat hand, 180 x 90 mm, 6 directions, pressed {p.brake_travel:g} mm: overlap with the case {worst:.3f} mm3")
 
     print("\n7. Screws: each needs solid plastic to bite in, clear of everything inside")
     for y, z in q.case_screws():
         hole = to_manifold(to_trimesh(q.cyl(p.screw_tap / 2 + 1.6, (0.1, y, z), (1, 0, 0), 9)))
-        solid = overlap(hole, M["case_right"]) / (math.pi * ((p.screw_tap / 2 + 1.6) ** 2 - (p.screw_tap / 2) ** 2) * 9)
+        solid = overlap(hole, M["case_left"]) / (math.pi * ((p.screw_tap / 2 + 1.6) ** 2 - (p.screw_tap / 2) ** 2) * 9)
         head = to_manifold(to_trimesh(q.cyl(p.screw_head / 2, (-9, y, z), (1, 0, 0), 2.8)))
         rep.line(solid > .97 and overlap(head, fixed + ring + drive) < tol, f"screw at y {y:.0f}, z {z:.0f}: {100 * solid:.0f}% of a 1.6 mm wall round the thread")
 
-    print("\n8. Electronics box")
+    print("\n8. Grip on the neck")
+    strip = to_manifold(to_trimesh(q.neck_solid(p.pad_t + .3))) - to_manifold(to_trimesh(q.neck_solid(p.pad_t)))
+    zone = to_manifold(to_trimesh(q.box(-60, 60, -60, 60, p.clamp_bot, p.base - p.neck_top)))
+    held = overlap(strip ^ zone, case) / (strip ^ zone).volume()
+    rep.line(held > .5, f"the clamp backs {100 * held:.0f}% of the neck's surface over {p.clamp_h - p.neck_top:g} mm of height (needs 50)")
+
+    print("\n9. Electronics box")
     base, lid = (to_manifold(to_trimesh(w)) for w in (q.electronics_box(), q.electronics_lid()))
     v = overlap(base, lid)
     rep.line(v <= tol, f"lid on box: overlap {v:.3f} mm3")

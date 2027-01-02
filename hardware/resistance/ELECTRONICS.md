@@ -1,4 +1,4 @@
-# Electronics, draft 2
+# Electronics, draft 3
 
 Status: **a wiring plan. Nothing here has been built or tested.**
 Read the safety section of [the design note](../../docs/esp32-resistance.md) first. It is binding.
@@ -26,7 +26,7 @@ You can prove the idea with only the ESP32, driver, motor and PD trigger. This i
 - If the ESP32 resets, EN may float and the motor may hold its position. It should not turn without step pulses, but a floating STEP wire can pick up noise.
 - Set EN high when idle. That is also what lets you turn the red knob by hand.
 
-**Draft 2 makes a motor fault less serious:** the brake press does not go through the motor or gears, and the rider can overpower the motor by hand. It can still raise the resistance without being asked. So the full plan below, with its emergency stop and relay, is still what I recommend before anyone rides with it under control.
+**This design makes a motor fault less serious:** the brake press does not go through the motor or gears, and the rider can overpower the motor by hand. It can still raise the resistance without being asked. So the full plan below, with its emergency stop and relay, is still what I recommend before anyone rides with it under control.
 
 ## 1. Short answer: power and talk to the ESP32 from the tablet?
 

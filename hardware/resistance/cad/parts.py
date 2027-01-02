@@ -141,6 +141,15 @@ def _push_profile(z0, z1):
     return b.cut(cq.Workplane(obj=cq.Compound.makeCompound(tool.vals())))
 
 
+def knob_outline(extra, z0, z1):
+    """The seven-lobed outline of the bike's knob, grown by extra."""
+    a, b, c = p.knob_r
+    t = np.radians(np.arange(0, 360, 360 / 112))
+    r = a + b * np.cos(7 * t) + c * np.cos(14 * t) + extra
+    pts = [(float(x), float(y)) for x, y in zip(r * np.cos(t), r * np.sin(t))]
+    return cq.Workplane("XY").workplane(offset=z0).spline(pts, periodic=True).close().extrude(z1 - z0)
+
+
 def push_knob():
     """The red part. It stands on the bike's knob: turn it, or press it to brake.
     The grooves are the grip, and they also let it slide down through the ring."""
@@ -149,17 +158,17 @@ def push_knob():
             (p.push_r + 1, p.push_top - 4), (p.push_r - 3, p.push_top), (0, p.push_top)]).close().revolve(360, (0, 0), (0, 1)))
     b = b.intersect(edge)
     r = p.cavity_r
-    hollow = zcyl(r, p.push_bot - 1, p.push_top - 4)
+    hollow = knob_outline(p.knob_fit, p.push_bot - 1, p.push_top - 4)
     for a in (0, 60, 120):                                 # ribs carry the push straight to the knob
         hollow = hollow.cut(spin(box(-r - 1, r + 1, -1.5, 1.5, 0, p.push_top), a))
     hollow = hollow.cut(ring(r - 6, r - 3, 0, p.push_top))
     b = b.cut(hollow)
-    for k in range(9):                                     # crush ribs, with a lead-in
+    for k in range(7):                                     # crush ribs on the lobe tips, with a lead-in
         x = r - p.knob_fit - p.grip_bite
-        rib = xz_prism([(x, 1), (r + .5, 1), (r + .5, -13), (r, -13), (x, -10)], -.5, .5)
-        b = b.union(spin(rib, 20 + 40 * k))
-    for a in (7.5, 127.5, 247.5):                          # optional set screws from the printer's pulleys
-        b = b.cut(spin(cyl(1.35, (r - 3, 0, -6), (1, 0, 0), 20), a))
+        rib = xz_prism([(x, -6), (r + .5, -6), (r + .5, -27), (r, -27), (x, -22)], -.5, .5)
+        b = b.union(spin(rib, 360 / 7 * k))
+    for k in (0, 2, 5):                                    # optional set screws, into the knob's hollows
+        b = b.cut(spin(cyl(1.35, (r - 6, 0, -13), (1, 0, 0), 20), 360 / 7 * (k + .5)))
     return b.clean()
 
 
@@ -204,65 +213,80 @@ def pinion_round():
 
 
 # --- the case -----------------------------------------------------------------
-def tilted(wp):
-    return wp.rotate((0, 0, p.tube_mid0), (1, 0, p.tube_mid0), p.tube_tilt) if p.tube_tilt else wp
-
-
 def outline(discs, step=6):
     """Smooth outline round some discs (r, y) on the centre line."""
     pts = np.array([(r * math.cos(t), y + r * math.sin(t)) for r, y in discs for t in np.radians(np.arange(0, 360, step))])
     return [tuple(pts[i]) for i in ConvexHull(pts).vertices]
 
 
-def tube_solid(extra, y0, y1):
-    w, h, m = p.tube_w / 2 + extra, p.tube_h / 2 + extra, p.tube_mid0
-    if p.tube_shape == "flat":
-        t = box(-w, w, y0, y1, m - h, m + h).edges("|Y").fillet(3)
-    else:
-        t = cq.Workplane("XZ").center(0, m).ellipse(w, h).extrude(y1 - y0).translate((0, y1, 0))
-    return tilted(t)
+def neck_solid(extra):
+    """The neck the case grips, from its top down past the bend."""
+    z0, z1 = p.base - p.neck_top, p.base - p.bend * 1.1
+
+    def at(z):
+        w, back, front = p.neck(z)
+        return cq.Workplane("XY").workplane(offset=z).center(0, (back - front) / 2).ellipse(w + extra, (back + front) / 2 + extra).wires().val()
+    return cq.Workplane(obj=cq.Solid.makeLoft([at(z0), at(z1)], True))
+
+
+def ridge_solid(extra):
+    """The frame in front of the neck and behind it."""
+    b, tf, tr = p.base, math.tan(math.radians(p.front_slope)), math.tan(math.radians(p.rear_slope))
+    far = 75
+    pts = [(-far, p.front_z(-far)), (-p.saddle_y, b - p.saddle), (0, b - 38), (p.bend_back, b - p.bend),
+           (p.bend_back + far, b - p.bend - far * tr), (p.bend_back + far, b - 150), (-far, b - 90)]
+    w = cq.Workplane("YZ").polyline(pts).close()
+    if extra:
+        w = w.offset2D(extra)
+    h = p.ridge_w / 2 + extra
+    return w.extrude(2 * h).translate((-h, 0, 0))
 
 
 def case_screws():
-    """(y, z) of each screw. They run along X, through the left half into the right half."""
-    low = -5.5
-    rows = [(p.col_rear, p.case_top - 6), (p.col_rear, p.motor_face - 22),
-            (p.col_front, p.case_top - 6), (p.col_front, p.motor_bot + 20)]
-    for y in (p.col_rear + 2, p.centre / 2 - 2, p.col_front - 2):
-        rows.append((y, p.tube_low + y * math.tan(p.tilt) + low))
-    return rows
+    """(y, z) of each screw. They go in from the rider's right, and bite in the left half."""
+    low = p.base - p.clamp_h + 5.5
+    web = (p.neck(low)[1] + p.pad_t + p.centre - p.motor_half) / 2
+    return [(p.col_front, p.case_top - 6), (-p.bore_r - 5.5, p.base + 12.5),
+            ((p.collar_d / 2 + 2.5 + p.centre - p.motor_half) / 2, p.base - 9), (web, low),
+            (p.col_back, p.case_top - 6), (p.col_back, p.motor_bot + 16), (p.centre - 4, p.motor_bot - 5.8)]
 
 
 def _case():
-    f, top, c = p.motor_face, p.case_top, p.centre
-    y0, y1 = p.col_rear - 5, p.col_front + 5
+    f, top, c, w, h = p.motor_face, p.case_top, p.centre, p.body_half, p.motor_half
+    y0, y1 = p.col_front - 5, p.col_back + 5
     r2 = p.pinion_tip_r + .6 + p.wall
-    # lower body round tube and motor, its underside parallel to the tube
-    w, u = p.body_half, p.tube_low
-    keel = xz_prism([(-w, u - p.wall + 12), (-13, u - p.wall), (-13, u - 11), (13, u - 11), (13, u - p.wall),
-                     (w, u - p.wall + 12), (w, 200), (-w, 200)], y0 - 60, y1 + 60)
-    b = box(-w, w, y0, y1, -300, f + p.ledge_t - 2).edges("|Z").fillet(14).intersect(tilted(keel))
-    # skirt round the push knob's path, then the gear housing, tapering down to the body
-    b = b.union(zcyl(p.bore_r + p.wall, p.tube_mid0, f))
+    near = c - h                                           # motor face nearest the neck
+    # clamp on the neck, and a box round the motor
+    b = box(-w, w, -p.saddle_y, near + 2, p.clamp_bot, f + p.ledge_t - 2).edges("|Z and >Y").chamfer(3)
+    b = b.union(box(-w, w, near - 8, y1, p.motor_bot - 3.3, f + p.ledge_t - 2).edges("|Z and >Y").fillet(12))
+    keel = xz_prism([(-16, 0), (16, 0), (13, -8.5), (-13, -8.5)], c - 13, c + 5).translate((0, 0, p.motor_bot - 2.5))
+    b = b.union(keel)
+    # cup round the push knob's path, then the gear housing, tapering down to the body
+    b = b.union(zcyl(p.bore_r + p.wall, p.floor_top - 4, f))
+    b = b.union(zcyl(p.pocket_r + 3, p.pocket_z - 4, p.floor_top))
+    b = b.union(box(-13, 13, -p.bore_r - 10.5, -p.bore_r, p.base + 3, p.base + 22))          # front lug, above the front tube
     shape = outline([(p.shell_r, 0), (r2, c), (13, y0 + 12), (13, y1 - 12)])
     z = f - 3
     b = b.union(prism("XY", shape, z, top - 2)).union(
         cq.Workplane("XY").workplane(offset=top - 2).polyline(shape).close().extrude(2, taper=40))
     drop = max(p.shell_r - w, 4)
-    low = [(min(max(x, -w), w), y) for x, y in shape]
+    low = [(min(max(x, -w), w), max(y, -p.bore_r - p.wall)) for x, y in shape]
     b = b.union(cq.Workplane("XY").workplane(offset=z).polyline(shape).close().workplane(offset=-drop).polyline(low).close().loft(ruled=True))
-    b = b.union(box(-10, 10, y0, y0 + 11, p.tube_mid0, f)).union(box(-10, 10, y1 - 11, y1, p.tube_mid0, f))
+    b = b.union(box(-10, 10, y1 - 11, y1, p.motor_bot, f))
     b = b.union(zcyl(9, top - 1, p.dome_top, 0, c))    # over the motor shaft
 
-    b = b.cut(tube_solid(p.pad_t, y0 - 80, y1 + 80))
-    b = b.cut(zcyl(p.bore_r, p.tube_mid0, f + p.ledge_t + 1))
+    b = b.cut(neck_solid(p.pad_t)).cut(ridge_solid(p.clear))
+    b = b.cut(zcyl(p.collar_d / 2 + 2.5, p.base - p.neck_top - 1, p.floor_top + 1))          # the collar stays free
+    b = b.cut(zcyl(p.bore_r, p.floor_top, f + p.ledge_t + 1)).cut(zcyl(p.pocket_r, p.pocket_z, p.floor_top + 1))
+    for s in (-1, 1):                                                        # drains, so sweat cannot pool
+        for y in (-12, 2, 16):
+            b = b.cut(zcyl(3, p.floor_top - 18, p.floor_top + 1, s * (w + 4), y))
     b = b.cut(zcyl(p.ring_tip_r + .6, f + p.ledge_t, p.roof_z)).cut(zcyl(p.pinion_tip_r + .6, f + p.ledge_t, p.roof_z, 0, c))
     b = b.cut(zcyl(p.journal_r + p.run, p.roof_z - 1, top + 9))
-    h = p.motor_half
-    b = b.cut(box(-h, h, c - h, c + h, p.motor_bot, f))
+    b = b.cut(box(-h, h, c - h, c + h, p.motor_bot - .3, f))
     b = b.cut(zcyl(p.motor_boss_d / 2 + .4, f - 1, f + p.ledge_t + 1, 0, c))
     b = b.cut(zcyl(p.shaft_d / 2 + 1, f, f + p.shaft_len + 1.5, 0, c))
-    b = b.cut(box(-9, 9, c, y1 + 5, p.motor_bot, p.motor_bot + 13))          # motor plug and cable
+    b = b.cut(box(-9, 9, c, y1 + 5, p.motor_bot - .3, p.motor_bot + 11))     # motor plug and cable
     for y in (c - 12, c, c + 12):                                            # cooling
         b = b.cut(box(-90, 90, y - 2.5, y + 2.5, p.motor_bot + 4, f - 5))
     for y, z in case_screws():
@@ -277,11 +301,12 @@ def _half(s):
 
 
 def case_left():
-    return _half(-1)
+    """The rider's left, which is +X."""
+    return _half(1)
 
 
 def case_right():
-    return _half(1)
+    return _half(-1)
 
 
 # --- electronics box ----------------------------------------------------------
@@ -362,37 +387,42 @@ def board_envelopes():
 
 
 # --- fit gauges ---------------------------------------------------------------
-def g1_caliper_beam():
-    """Read the scale at the slider's left edge. Zero is the inner face of the fixed jaw."""
-    b = box(-12, 132, 0, 18, 0, 3).union(box(-12, 0, -40, 1, 0, 3))
-    b = b.edges("|Z and <X").chamfer(1.5)
-    for k in range(101):
-        b = b.cut(box(k - .2, k + .2, 18 - (8 if k % 10 == 0 else 6 if k % 5 == 0 else 4), 19, 2.6, 4))
-    for k in range(0, 101, 10):
-        b = b.cut(cq.Workplane("XY").workplane(offset=2.6).center(k, 6).text(str(k), 5, 1))
-    return b
+def g1_knob_ring():
+    """A slice of the red knob. It should push down over the bike's knob and turn it without slipping."""
+    return push_knob().intersect(zcyl(100, -27, -15))
 
 
-def g1_caliper_slider():
-    b = box(0, 25, -4, 22, -2.2, 5.6).union(box(0, 12, -40, -3, -2.2, 3))
-    b = b.edges("|X").edges(">Y or <Y").chamfer(.6)
-    return b.cut(box(-1, 26, -.2, 18.2, -.2, 3.3)).cut(box(-1, 7, 8, 18.2, 3, 7))
+def _neck_slice(half):
+    return half.intersect(box(-200, 200, -200, p.centre - p.motor_half - .5, -400, p.base + 18))
 
 
-def g2_tube_left():
-    """A slice of the case. The pair should clamp the tube, with your grip strip in place."""
-    y = p.col_front - 2
-    return case_left().intersect(box(-200, 200, y - 6, y + 6, -400, p.motor_bot - 1))
+def g2_neck_left():
+    """The clamp on its own. The pair should grip the neck, with your grip strip in place."""
+    return _neck_slice(case_left())
 
 
-def g2_tube_right():
-    y = p.col_front - 2
-    return case_right().intersect(box(-200, 200, y - 6, y + 6, -400, p.motor_bot - 1))
+def g2_neck_right():
+    return _neck_slice(case_right())
 
 
-def g3_knob_ring():
-    """A slice of the push knob. It should push onto the bike's knob and turn it without slipping."""
-    return push_knob().intersect(zcyl(100, -13, -1))
+def _template(y0, y1):
+    """A flat card. Its inner edge touches the rod and it stands on the collar."""
+    t = 1.5
+    top = p.base + p.knob_gap - 2
+    b = box(-t, t, y0, y1, p.base - 75, top).cut(ridge_solid(p.clear))
+    b = b.cut(neck_solid(p.clear)).cut(box(-9, 9, -p.collar_d / 2 - 2, p.collar_d / 2 + 2, p.base - 90, p.base))
+    solids = sorted(b.solids().vals(), key=lambda s: -s.Volume())
+    return cq.Workplane(obj=solids[0])
+
+
+def g3_front_card():
+    """Should follow the front tube with an even 2 mm gap."""
+    return _template(-60, -p.rod_d / 2 - .2)
+
+
+def g3_back_card():
+    """Should follow the neck and the slope behind it with an even 2 mm gap."""
+    return _template(p.rod_d / 2 + .2, 75)
 
 
 # --- stand-ins: bought, or part of the bike ------------------------------------
@@ -410,18 +440,25 @@ def bolt(d, length, pos, direction, head_d=0.0, head_h=0.0, hex_dir=None):
 
 
 def knob():
-    return zcyl(p.knob_d / 2, -p.knob_h, 0).faces(">Z").edges().fillet(2)
+    h = p.knob_h
+    side = (cq.Workplane("XZ").polyline([(0, 0), (22, 0), (27.5, -4), (40, -11), (40, -26), (27, -h + 9), (21, -h + 3), (13, -h + 3),
+                                         (13, -h), (0, -h)]).close().revolve(360, (0, 0), (0, 1)))
+    return knob_outline(0, -h, 0).intersect(side)
 
 
 def rod():
-    return zcyl(p.rod_d / 2, p.tube_mid0 + 5, -p.knob_h)
+    return zcyl(p.rod_d / 2, p.base - 40, -p.knob_h)
+
+
+def collar():
+    return zcyl(p.collar_d / 2, p.base - p.neck_top, p.base).cut(zcyl(p.rod_d / 2 + .6, p.base - 50, p.base + 1))
 
 
 def motor():
     f, h, c = p.motor_face, p.motor_w / 2, p.centre
     m = box(-h, h, c - h, c + h, p.motor_bot, f).edges("|Z").chamfer(4)
     m = m.union(zcyl(p.motor_boss_d / 2, f - 1, f + p.motor_boss_h, 0, c))
-    return m.union(box(-8, 8, c + h - 1, c + h + 7, p.motor_bot + 1, p.motor_bot + 11))
+    return m.union(box(-8, 8, c + h - 1, c + h + 7, p.motor_bot + 1, p.motor_bot + 10))
 
 
 def motor_shaft():
@@ -431,6 +468,6 @@ def motor_shaft():
     return _place(s)
 
 
-def tube():
-    return tube_solid(0, p.col_rear - 45, p.col_front + 45).cut(tube_solid(-3, -400, 400)).cut(
-        zcyl(p.rod_d / 2 + 2, p.tube_mid0, 100))
+def frame():
+    """Drawn from photos. Only the neck and the two slopes matter."""
+    return neck_solid(0).union(ridge_solid(0)).cut(zcyl(p.rod_d / 2 + 2, p.base - 72, 100))

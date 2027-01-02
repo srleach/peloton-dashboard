@@ -33,7 +33,8 @@ def assemble():
     add("motor", q.motor(), "fixed", DARK)
     add("case_left", q.case_left(), "fixed", BLUE)
     add("case_right", q.case_right(), "fixed", NAVY)
-    add("tube", q.tube(), "fixed", DARK)
+    add("collar", q.collar(), "fixed", DARK)
+    add("frame", q.frame(), "fixed", DARK)
     return items
 
 
@@ -46,11 +47,11 @@ def print_parts():
     parts = {
         "push_knob": rot(q.push_knob(), X, 180), "ring_gear": q.ring_gear(),
         "pinion_d": q.pinion_d(), "pinion_round": q.pinion_round(),
-        "case_left": rot(q.case_left(), Y, -90), "case_right": rot(q.case_right(), Y, 90),
+        "case_left": rot(q.case_left(), Y, 90), "case_right": rot(q.case_right(), Y, -90),
         "electronics_box": q.electronics_box(), "electronics_lid": rot(q.electronics_lid(), X, 180),
-        "g1_caliper_beam": q.g1_caliper_beam(), "g1_caliper_slider": q.g1_caliper_slider(),
-        "g2_tube_left": rot(q.g2_tube_left(), X, 90), "g2_tube_right": rot(q.g2_tube_right(), X, 90),
-        "g3_knob_ring": q.g3_knob_ring()}
+        "g1_knob_ring": q.g1_knob_ring(),
+        "g2_neck_left": rot(q.g2_neck_left(), Y, 90), "g2_neck_right": rot(q.g2_neck_right(), Y, -90),
+        "g3_front_card": rot(q.g3_front_card(), Y, 90), "g3_back_card": rot(q.g3_back_card(), Y, 90)}
     out = {}
     for n, w in parts.items():
         b = w.val().BoundingBox()

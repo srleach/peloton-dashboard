@@ -1,29 +1,39 @@
-"""All dimensions for the knob turner, draft 2. Units: mm and degrees.
+"""All dimensions for the knob turner, draft 3. Units: mm and degrees.
 
 KNOWN    a published standard size (NEMA 17, M3).
-ASSUMED  a guess. Nobody has measured it. Measure it before printing large parts.
+MEASURED, PHOTO, GUESS  sizes of one bike. See below.
+ASSUMED  a guess.
 DESIGN   chosen here. Change it with care.
 
 Axes: Z is the knob axis, up. Z = 0 is the TOP of the knob at rest.
-Y runs along the frame tube, toward the motor. X is across the bike, toward the knees.
+Y runs along the bike, toward the seat and the motor. X is across it: +X is the rider's left.
 
 Try a value without editing this file:
-    python build.py --set tube_w=55 --set tube_shape=flat --out /tmp/try
+    python build.py --set neck_w=36 --set bend_w=44 --out /tmp/try
 """
 import math
 import os
 
-# --- Bike. NONE of these were measured. ---------------------------------------
-knob_d = 60.0         # ASSUMED widest diameter of the knob. 40 to 75
-knob_h = 30.0         # ASSUMED knob height
-rod_d = 12.0          # ASSUMED display only
-brake_travel = 25.0   # ASSUMED how far the knob presses down
-knob_lift = 5.0       # ASSUMED rise of the knob over its turning range
-tube_shape = "round"  # ASSUMED "round" or "flat" (box tube)
-tube_w = 50.0         # ASSUMED frame tube width, X
-tube_h = 50.0         # ASSUMED frame tube height, Z
-tube_top_z = -70.0    # ASSUMED top of the tube, straight below the knob's centre
-tube_tilt = 0.0       # ASSUMED tube slope. Positive if the tube rises toward the motor
+# --- Bike. MEASURED with calipers. PHOTO: scaled from photos, good to a few mm. ---
+knob_across = 58.4    # MEASURED largest width of the seven-lobed knob
+knob_h = 52.7         # MEASURED
+knob_gap = 25.6       # MEASURED underside of the knob to the top of the collar
+rod_d = 13.1          # MEASURED
+brake_travel = 25.6   # MEASURED full press at the lowest resistance: the knob meets the collar
+collar_d = 29.5       # PHOTO   black collar on the neck. It can move, so nothing clamps to it
+# Heights below are down from the TOP OF THE COLLAR.
+neck_top = 13.0       # PHOTO   top of the neck
+neck_w = 34.0         # PHOTO   MEASURE THIS: neck width across the bike, just below the collar
+neck_back = 17.8      # PHOTO   neck's back face there, from the rod's centre
+neck_front = 17.4     # PHOTO   neck's front face there
+bend = 50.0           # PHOTO   where the neck's back bends into the long slope
+bend_w = 40.0         # GUESS   MEASURE THIS: width across the bike at the bend
+bend_back = 28.2      # PHOTO   back face at the bend
+saddle = 15.0         # PHOTO   lowest point between neck and front tube
+saddle_y = 22.8       # PHOTO   its distance in front of the rod
+front_slope = 35.0    # PHOTO   the front tube rises at this angle to the collar
+rear_slope = 36.0     # PHOTO   the frame falls at this angle behind the bend
+ridge_w = 38.0        # PHOTO   width of the frame in front and behind
 
 # --- Motor --------------------------------------------------------------------
 motor_w = 42.3        # KNOWN   NEMA 17 body
@@ -54,12 +64,15 @@ flutes = 24           # DESIGN  knurl. The ring's ridges run in every second gro
 flute_r = 2.4         # DESIGN
 ridge_r = 1.7         # DESIGN
 slide = 0.5           # DESIGN  a side, push knob to ring
-margin = 10.0         # DESIGN  free drop below brake_travel
+margin = 4.0          # DESIGN  free drop below brake_travel. The collar stops the knob first
 proud = 5.0           # DESIGN  push knob still above the case at the lowest position
 
 # --- Case ---------------------------------------------------------------------
 wall = 3.0            # DESIGN
-pad_t = 1.5           # DESIGN  grip strip round the tube: old inner tube, tape or card
+clear = 2.0           # DESIGN  gap to the frame where the case does not grip
+gear_up = 36.0        # DESIGN  gears above the collar. Clears the front tube
+clamp_h = 38.0        # DESIGN  clamp reaches this far below the collar
+pad_t = 1.5           # DESIGN  grip strip round the neck: old inner tube, tape or card
 ledge_t = 4.0         # DESIGN  between motor and gears
 roof_t = 3.0          # DESIGN
 run = 0.35            # DESIGN  a side, ring journal to roof
@@ -90,8 +103,15 @@ for _item in filter(None, os.environ.get("KNOB_TURNER_SET", "").split(";")):
         globals()[_k] = type(_old)(_v)
 
 # --- Derived. Do not edit. ----------------------------------------------------
+base = -(knob_h + knob_gap)                   # top of the collar
+# Knob outline traced from a photo: r = a + b cos 7t + c cos 14t, scaled to knob_across
+_a, _b, _c = 27.73, 1.62, 0.36
+_s = knob_across / 58.4
+knob_r = (_a * _s, _b * _s, _c * _s)
+knob_tip = sum(knob_r)                        # lobe tips
+knob_d = 2 * knob_tip
 drop = brake_travel + margin                  # lowest position that must be clear
-cavity_r = knob_d / 2 + knob_fit
+cavity_r = knob_tip + knob_fit
 push_r = cavity_r + push_wall
 bore_r = push_r + 1.0                         # hole in the case for the push knob
 ring_teeth = math.ceil((push_r + slide + 2.7 + dedendum) * 2 / module)
@@ -104,25 +124,34 @@ pinion_teeth = math.ceil((bore_r + 1.6 + motor_half - ring_pitch_r) * 2 / module
 pinion_pitch_r = module * pinion_teeth / 2
 pinion_tip_r = pinion_pitch_r + addendum
 centre = ring_pitch_r + pinion_pitch_r + centre_extra
-tilt = math.radians(tube_tilt)
-tube_mid0 = tube_top_z - tube_h / 2 / math.cos(tilt)   # tube centre under the knob
-_k = math.tan(tilt)
-crest = tube_top_z + max((centre - motor_half) * _k, (centre + motor_half) * _k)   # highest tube under the motor
-_reach = tube_top_z + bore_r * abs(_k) + 2 + drop + knob_lift + 1    # lowest gear that the push knob can still fill
-motor_face = max(crest + pad_t + 3.0 + motor_len, _reach - ledge_t - 0.3)   # a short motor is raised
-motor_bot = motor_face - motor_len
-gear_z0 = motor_face + ledge_t + 0.4
+gear_z0 = base + gear_up
 gear_z1 = gear_z0 + face
+motor_face = gear_z0 - ledge_t - 0.4
+motor_bot = motor_face - motor_len
 roof_z = gear_z1 + 0.5
 case_top = roof_z + roof_t
-push_bot = min(-15.0, gear_z0 - knob_lift - 1.0)
+push_bot = gear_z0 - 1.0
+floor_top = push_bot - drop                   # floor under the push knob
+pocket_z = base - 3.5                         # deeper floor under the bike's knob, so the case never stops the brake
+pocket_r = knob_tip + 2.0
+clamp_bot = base - clamp_h
 dome_top = max(case_top, motor_face + shaft_len + 3.5)   # cover over the motor shaft
-push_top = max(case_top + drop + proud, dome_top + brake_travel + 8.0, 8.0)
+push_top = max(case_top + drop + proud, dome_top + brake_travel + 5.0, 6.0)
 shell_r = ring_tip_r + 0.6 + wall             # half the width at the knob
-body_half = max(tube_w / 2 + pad_t + wall + .5, motor_half + wall)
-col_front = centre + motor_half + 4.5         # screw columns, y
-col_rear = -(ring_tip_r + 0.6 + 4.5)
-tube_low = tube_mid0 - tube_h / 2 / math.cos(tilt) - pad_t    # underside under the knob
+body_half = max(bend_w / 2 + pad_t + wall + .5, motor_half + wall)
+col_back = centre + motor_half + 4.5          # screw columns, y
+col_front = -(ring_tip_r + 0.6 + 4.5)
+
+
+def neck(z):
+    """Half width, back and front of the neck at height z."""
+    t = min(1.2, max(0.0, (base - neck_top - z) / (bend - neck_top)))
+    return (neck_w + (bend_w - neck_w) * t) / 2, neck_back + (bend_back - neck_back) * t, neck_front + 12 * t
+
+
+def front_z(y):
+    """Top of the front tube at y (negative is forward)."""
+    return base - saddle + (-y - saddle_y) * math.tan(math.radians(front_slope))
 
 
 def validate():
@@ -130,15 +159,10 @@ def validate():
     def need(ok, msg):
         if not ok:
             raise SystemExit("PARAMETER PROBLEM: " + msg)
-    need(40 <= knob_d <= 75, "knob_d must be 40 to 75.")
-    need(tube_shape in ("round", "flat"), "tube_shape must be round or flat.")
-    need(abs(tube_tilt) <= 25, "tube_tilt must be -25 to 25.")
-    need(0 <= knob_lift <= 10, "knob_lift must be 0 to 10.")
+    need(50 <= knob_across <= 66, "knob_across must be 50 to 66.")
+    need(28 <= neck_w <= 46 and 28 <= bend_w <= 60, "neck_w must be 28 to 46 and bend_w 28 to 60.")
     need(20 <= motor_len <= 48, "motor_len must be 20 to 48.")
-    need(15 <= shaft_len <= 30, "shaft_len must be 15 to 30.")
-    low = tube_top_z + bore_r * math.tan(abs(tilt)) + 2
-    need(min(push_bot, -knob_h) - drop >= low,
-         f"the knob comes down to z {min(push_bot, -knob_h) - drop:.1f}, but the tube is at {low:.1f}. "
-         "Check tube_top_z and brake_travel.")
-    need(case_top <= 25, f"the case would stand {case_top:.0f} mm above the knob. Use a shorter motor, "
-         "or put the motor on the side where the tube is lower.")
+    need(18 <= shaft_len <= 30, "shaft_len must be 18 to 30.")
+    need(push_bot <= -25, "the red knob would not reach far enough down the bike's knob. Lower gear_up.")
+    need(push_bot - brake_travel >= front_z(-push_r) + 3, "the red knob would hit the front tube when pressed. Raise gear_up.")
+    need(base + 12.5 - 3.2 >= front_z(-bore_r - 8.5) + 1.3 * clear, "the front screw would be too close to the front tube. Raise gear_up.")

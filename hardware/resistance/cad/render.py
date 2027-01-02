@@ -153,7 +153,7 @@ def finish(im, path):
     im.convert("P", palette=Image.ADAPTIVE, colors=255).save(path, optimize=True)
 
 
-GUESS = "Every bike size here is a guess. The knob, rod and tube are stand-ins."
+GUESS = "Knob measured. Neck and frame scaled from photos, so check them with the gauges first."
 
 
 def all_images(items, plates, folder):
@@ -163,15 +163,15 @@ def all_images(items, plates, folder):
     f0, top, c, ct = p.motor_face, p.push_top, p.centre, p.case_top
 
     # 1. assembly
-    view = (1, -.8, .6)
+    view = (1, .75, .5)
     im, px = scene([(m, C[n], 1) for n, m in T.items()], (1800, 1350), view, zoom=.9, shift=(0, -.05))
-    title(im, "Knob turner, draft 2: assembled", GUESS)
+    title(im, "Knob turner, draft 3: assembled", GUESS)
     callouts(im, [
-        ("red knob: turn it, or press to brake", (0, -20, top), "L"),
-        ("case, left half", (-20, -p.shell_r + 6, ct), "L"), ("case, right half", (p.shell_r, -12, ct - 12), "L"),
-        ("frame tube (bike)", (15, p.col_rear - 30, p.tube_mid0 + 20), "L"),
-        ("gears inside", (20, 38, ct), "R"), ("motor inside, on the tube", (p.body_half, c, p.motor_bot + 18), "R"),
-        ("case clamps round the tube", (p.body_half, c, p.tube_mid0), "R")], px)
+        ("red knob: turn it, or press to brake", (0, -20, top), "R"),
+        ("gears inside", (20, -36, ct), "R"), ("front tube (bike)", (p.ridge_w / 2, -65, p.front_z(-65) - 12), "R"),
+        ("case clamps round the neck", (p.body_half, 2, p.clamp_bot + 12), "R"),
+        ("motor inside, behind the knob", (p.body_half, c, p.motor_bot + 20), "L"),
+        ("frame (bike), toward the seat", (p.ridge_w / 2, 85, p.base - 105), "L")], px)
     finish(im, folder / "assembly.png")
 
     # 2. section along the bike, at rest and pressed
@@ -181,7 +181,7 @@ def all_images(items, plates, folder):
         if not s.is_empty():
             o = s.to_mesh()
             cut[n] = trimesh.Trimesh(np.asarray(o.vert_properties)[:, :3], np.asarray(o.tri_verts))
-    bounds = [(0, p.col_rear - 12, p.tube_low - 16), (0, p.col_front + 12, top + 16)]
+    bounds = [(0, p.col_front - 16, p.clamp_bot - 30), (0, p.col_back + 16, top + 16)]
     W, H = 1000, 1000
     out = Image.new("RGB", (2 * W, H + 150), "white")
     for k, d in enumerate((0, p.brake_travel)):
@@ -189,7 +189,7 @@ def all_images(items, plates, folder):
         im, px = scene(ms, (W, H), (1, 0, 0), bounds=bounds)
         out.paste(im, (W * k, 150))
         dr = ImageDraw.Draw(out)
-        dr.text((W * k + 40, 125), ("At rest", f"Pressed down {d:g} mm (ASSUMED full travel)")[k],
+        dr.text((W * k + 40, 125), ("At rest", f"Pressed down {d:g} mm (full travel)")[k],
                 font=ImageFont.truetype(BOLD, 24), fill=INK)
         f = ImageFont.truetype(FONT, 20)
 
@@ -203,30 +203,30 @@ def all_images(items, plates, folder):
             dr.rectangle([tx - w / 2 - 5, ty - 14, tx + w / 2 + 5, ty + 14], fill="white", outline=SOFT)
             dr.text((tx - w / 2, ty - 12), t, font=f, fill=INK)
         if k == 0:
-            note("red push knob", (0, 20, top - 3), (0, 62, top - 3))
-            note("toothed ring", (0, 39, p.gear_z0 + 5), (0, 56, 14))
-            note("pinion", (0, c + 12, p.gear_z0 + 5), (0, c + 26, 8))
+            note("red push knob", (0, 18, top - 3), (0, 62, top - 3))
+            note("toothed ring", (0, 39, p.gear_z0 + 5), (0, 46, -10))
+            note("pinion", (0, c + 12, p.gear_z0 + 5), (0, c + 28, -14))
             note("motor", (0, c, p.motor_bot + 20), (0, c, p.motor_bot + 20))
-            note("bike's knob", (0, -12, -16), (0, -12, -16))
-            note("frame tube", (0, 20, p.tube_mid0), (0, 20, p.tube_mid0))
-            note("case", (0, p.col_rear, p.motor_face - 34), (0, p.col_rear + 4, p.tube_mid0 + 8))
+            note("bike's knob", (0, -8, -16), (0, -8, -16))
+            note("collar", (0, -11, p.base - 6), (0, -42, p.base + 12))
+            note("neck", (0, 13, p.base - 30), (0, 2, p.base - 30))
+            note("case", (0, 27, p.base - 20), (0, 56, p.base - 34))
         else:
-            note("the ring has not moved", (0, 39, p.gear_z0 + 5), (0, 62, 16))
-            note("the press goes straight to the bike's knob", (0, -8, -d + 1), (0, 22, top - 4))
+            note("the ring has not moved", (0, 39, p.gear_z0 + 5), (0, 62, -8))
+            note("the press goes straight to the bike's knob", (0, -8, -d + 1), (0, 22, top - 2))
     title(out, "How the brake works: cut along the centre line of the bike", GUESS)
     finish(out, folder / "section.png")
 
     # 3. exploded
-    off = {"push_knob": (0, 0, 105), "ring_gear": (0, 0, 62), "knob": (0, 0, 0), "rod": (0, 0, 0), "pinion": (0, 0, 75), "motor": (0, 0, 20),
-           "motor_shaft": (0, 0, 20), "case_left": (-95, 0, 0), "case_right": (95, 0, 0), "tube": (0, 0, 0)}
+    off = {"push_knob": (0, 0, 120), "ring_gear": (0, 0, 78), "knob": (0, 0, 0), "rod": (0, 0, 0), "collar": (0, 0, 0), "pinion": (0, 0, 78),
+           "motor": (0, 0, 22), "motor_shaft": (0, 0, 22), "case_left": (95, 0, 0), "case_right": (-95, 0, 0), "frame": (0, 0, 0)}
     im, px = scene([(moved(T[n], v), C[n], 1) for n, v in off.items()], (1900, 1500), view, zoom=.93, shift=(0, -.05))
     title(im, "Exploded view (screws left out)", GUESS)
     callouts(im, [
-        ("red push knob", (20, -28, top + 85), "L"), ("toothed ring", (10, -41, p.gear_z0 + 67), "L"),
-        ("case, left half", (-95, -p.shell_r + 2, ct - 10), "L"), ("bike's knob", (10, -28, -12), "L"),
-        ("frame tube (bike)", (15, p.col_rear - 30, p.tube_mid0 + 18), "L"),
-        ("pinion", (16, c, p.gear_z0 + 80), "R"), ("motor", (21, c, f0 + 5), "R"),
-        ("case, right half", (95 + p.body_half, c, p.tube_mid0 + 10), "R")], px)
+        ("red push knob", (20, -28, top + 100), "R"), ("toothed ring", (30, -28, p.gear_z0 + 83), "R"),
+        ("bike's knob", (22, -18, -18), "R"), ("case, left half", (95 + p.body_half, 2, p.clamp_bot + 12), "R"),
+        ("pinion", (10, c + 10, p.gear_z0 + 83), "L"), ("motor", (10, c + 21, f0 + 5), "L"),
+        ("case, right half", (-95, c + 20, f0 + 2), "L"), ("frame (bike)", (p.ridge_w / 2, 85, p.base - 105), "L")], px)
     finish(im, folder / "exploded.png")
 
     # 4. contact sheet, each part as it sits on the print bed
@@ -245,5 +245,5 @@ def all_images(items, plates, folder):
         e = " x ".join(f"{v:.0f}" if v >= 10 else f"{v:.1f}" for v in m.extents)
         d.text((x + 14, y + cell[1] - 62), n, font=fb, fill=INK)
         d.text((x + 14, y + cell[1] - 38), e + " mm", font=f, fill=SOFT)
-    title(sheet, "Printed parts, in print position", "Not to one scale. Print one of the two pinions. Print the g1 to g3 gauges first.")
+    title(sheet, "Printed parts, in print position", "Not to one scale. Print one of the two pinions. Print the g gauges first.")
     finish(sheet, folder / "parts.png")

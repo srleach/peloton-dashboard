@@ -1,4 +1,4 @@
-# Parts to buy or find, draft 2
+# Parts to buy or find, draft 3
 
 Printed parts are not listed here. For wiring, see [ELECTRONICS.md](ELECTRONICS.md).
 
@@ -11,8 +11,8 @@ For the mechanical parts and the first bench tests:
 | 1 | NEMA 17 stepper and its cable | Old 3D printer |
 | 7 | M3 x 16 screws (14 to 18 works) | Old 3D printer. They join the case and cut their own thread |
 | up to 4 | M3 set screws, optional | The printer's belt pulleys. For a loose red knob or pinion |
-| 1 | Grip strip, about 1.5 mm thick | Old inner tube, rubber mat or cloth tape. Lines the tube clamp |
-| 1 | PETG, about 500 g | Two colours if you want a red knob |
+| 1 | Grip strip, about 1.5 mm thick | Old inner tube, rubber mat or cloth tape. Lines the neck clamp |
+| 1 | PETG, about 450 g | Two colours if you want a red knob |
 | 1 each | ESP32, stepper driver on its daughter board, USB-C PD trigger and charger | You have or planned these. See the note in [ELECTRONICS.md](ELECTRONICS.md#0-first-bench-tests-with-nothing-bought) |
 
 No bearings, nuts, straps or belts are used.
@@ -25,7 +25,7 @@ No bearings, nuts, straps or belts are used.
 
 | Qty | Part | Size | Check |
 |---|---|---|---|
-| 1 | Calipers | 150 mm | The printed gauge is only good to about 0.5 mm |
+| 1 | Calipers | 150 mm | For the neck and the motor |
 | 1 | Luggage scale | 0 to 20 kg or less | For knob torque and brake push force |
 | 1 | Multimeter | DC volts, ohms | Needed before anything is connected |
 | 1 | USB meter, in-line | 5 V, 0 to 3 A | For the tablet's port |
