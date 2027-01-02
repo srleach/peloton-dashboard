@@ -13,8 +13,6 @@ from scipy.spatial import ConvexHull
 
 import params as p
 
-DX = p.dx
-
 
 # --- helpers ------------------------------------------------------------------
 def box(x0, x1, y0, y1, z0, z1):
@@ -44,15 +42,6 @@ def xz_prism(pts, y0, y1):
     return prism("XZ", pts, -y1, -y0)
 
 
-def slot_z(x0, x1, y, width, z0, z1):
-    """Vertical-walled slot along X. x0 and x1 are the end centres."""
-    s = zcyl(width / 2, z0, z1, x0, y)
-    if x1 - x0 > 1e-6:
-        s = s.union(box(x0, x1, y - width / 2, y + width / 2, z0, z1)).union(
-            zcyl(width / 2, z0, z1, x1, y))
-    return s
-
-
 def hexagon(flats, pos, normal, flat_dir, length):
     """Hexagon prism. Two of its flats face +/- flat_dir."""
     n, f = cq.Vector(*normal).normalized(), cq.Vector(*flat_dir).normalized()
@@ -66,6 +55,15 @@ def spin(wp, deg, x=0.0, y=0.0):
 
 def polar(r, deg):
     return r * math.cos(math.radians(deg)), r * math.sin(math.radians(deg))
+
+
+def slot_z(x0, x1, y, width, z0, z1):
+    """Vertical-walled slot along X. x0 and x1 are the end centres."""
+    s = zcyl(width / 2, z0, z1, x0, y)
+    if x1 - x0 > 1e-6:
+        s = s.union(box(x0, x1, y - width / 2, y + width / 2, z0, z1)).union(
+            zcyl(width / 2, z0, z1, x1, y))
+    return s
 
 
 # --- gears --------------------------------------------------------------------
@@ -121,7 +119,10 @@ def gear(teeth, z0, z1):
         w = w.threePointArc(at((rr * math.cos(math.pi / teeth), rr * math.sin(math.pi / teeth)), k), nxt)
     g = w.close().extrude(z1 - z0)
     if p.tooth_edge_chamfer:
-        g = g.faces("<Z or >Z").chamfer(p.tooth_edge_chamfer)
+        try:
+            g = g.faces("<Z or >Z").chamfer(p.tooth_edge_chamfer)
+        except Exception:      # the CAD kernel cannot do this for some tooth counts. The tip cone below still helps
+            pass
     t = p.tooth_tip_chamfer
     envelope = (cq.Workplane("XZ").polyline([(0, z0), (rt - t, z0), (rt + .1, z0 + t + .1),
                                              (rt + .1, z1 - t - .1), (rt - t, z1), (0, z1)])
@@ -129,361 +130,161 @@ def gear(teeth, z0, z1):
     return g.intersect(envelope)
 
 
-# --- parts on the knob --------------------------------------------------------
+# --- parts that turn ----------------------------------------------------------
+def _push_profile(z0, z1):
+    b = zcyl(p.push_r, z0, z1)
+    tool = None
+    for k in range(p.flutes):
+        x, y = polar(p.push_r + .4, 360 / p.flutes * k)
+        c = zcyl(p.flute_r, z0 - 1, z1 + 1, x, y)
+        tool = c if tool is None else tool.add(c)
+    return b.cut(cq.Workplane(obj=cq.Compound.makeCompound(tool.vals())))
+
+
+def push_knob():
+    """The red part. It stands on the bike's knob: turn it, or press it to brake.
+    The grooves are the grip, and they also let it slide down through the ring."""
+    b = _push_profile(p.push_bot, p.push_top)
+    edge = (cq.Workplane("XZ").polyline([(0, p.push_bot), (p.push_r - 1.2, p.push_bot), (p.push_r + 1, p.push_bot + 2.2),
+            (p.push_r + 1, p.push_top - 4), (p.push_r - 3, p.push_top), (0, p.push_top)]).close().revolve(360, (0, 0), (0, 1)))
+    b = b.intersect(edge)
+    r = p.cavity_r
+    hollow = zcyl(r, p.push_bot - 1, p.push_top - 4)
+    for a in (0, 60, 120):                                 # ribs carry the push straight to the knob
+        hollow = hollow.cut(spin(box(-r - 1, r + 1, -1.5, 1.5, 0, p.push_top), a))
+    hollow = hollow.cut(ring(r - 6, r - 3, 0, p.push_top))
+    b = b.cut(hollow)
+    for k in range(9):                                     # crush ribs, with a lead-in
+        x = r - p.knob_fit - p.grip_bite
+        rib = xz_prism([(x, 1), (r + .5, 1), (r + .5, -13), (r, -13), (x, -10)], -.5, .5)
+        b = b.union(spin(rib, 20 + 40 * k))
+    for a in (7.5, 127.5, 247.5):                          # optional set screws from the printer's pulleys
+        b = b.cut(spin(cyl(1.35, (r - 3, 0, -6), (1, 0, 0), 20), a))
+    return b.clean()
+
+
 def ring_gear():
-    g = gear(p.ring_teeth, 0, p.ring_face).cut(zcyl(p.bore_r, -1, 20))
-    for a in p.hub_screw_angles:
-        x, y = polar(p.hub_screw_r, a)
-        g = g.cut(zcyl(p.m3_hole / 2, 2, 20, x, y))
-        g = g.cut(spin(box(p.bore_r - 2, p.hub_screw_r + 3.3, -p.m3_nut / 2, p.m3_nut / 2, 3.6, 7.8), a))
-    s = p.cap_leg_w / 2 + p.cap_fit
-    for a in p.cap_angles:                          # lets the cap's hooks pass down if the collar jams
-        g = g.cut(spin(box(p.bore_r - 3, p.cap_hook_r + p.cap_fit, -s, s, -1, 20), a))
+    """Turns inside the case at a fixed height. The push knob slides through it."""
+    g = gear(p.ring_teeth, p.gear_z0, p.gear_z1)
+    g = g.union(zcyl(p.journal_r, p.gear_z1 - 1, p.case_top))
+    g = g.cut(zcyl(p.push_r + p.slide, p.gear_z0 - 1, p.case_top + 1))
+    for k in range(p.flutes // 2):
+        x, y = polar(p.push_r + .3, 720 / p.flutes * k)
+        g = g.union(zcyl(p.ridge_r, p.gear_z0, p.case_top, x, y))
+    return g.clean()
+
+
+def _pinion(flat):
+    g = gear(p.pinion_teeth, p.gear_z0, p.gear_z1)
+    bore = zcyl(p.shaft_d / 2 + .05, p.gear_z0 - 1, p.gear_z1 + 1)
+    if flat:
+        bore = bore.cut(box(p.shaft_across_flat - p.shaft_d / 2 + .05, 5, -5, 5, p.gear_z0 - 2, p.gear_z1 + 2))
+    g = g.cut(bore)
+    zm = (p.gear_z0 + p.gear_z1) / 2
+    g = g.cut(cyl(1.35, (1, 0, zm), (1, 0, 0), 40))        # optional set screw
+    for k in range(5):                                     # less plastic
+        x, y = polar(p.pinion_pitch_r * .6, 36 + 72 * k)
+        g = g.cut(zcyl(p.pinion_pitch_r * .17, p.gear_z0 - 1, p.gear_z1 + 1, x, y))
     return g
 
 
-HOOK_Z = 19.0  # the hook's catch starts here and slopes at 45 degrees
-
-
-def _cap_channel():
-    """(r, z) outline of the slot for a cap leg: wide below, with a 45 degree catch above."""
-    r0, r1, r2 = p.bore_r - 3, p.cap_leg_r[1] + p.cap_fit, p.cap_hook_r + p.cap_fit
-    z = HOOK_Z + .6
-    return [(r0, 0), (r2, 0), (r2, z), (r1, z + r2 - r1), (r1, 60), (r0, 60)]
-
-
-@lru_cache(maxsize=None)
-def _hub():
-    z0, z1 = p.ring_face, p.hub_top_z
-    h = spin(ring(p.bore_r, p.hub_r, z0, z1), 90)   # puts the seam in the split, where it is cut away
-    # round the top edge. No finger grips: hands belong on the palm cap
-    r = 2.0
-    prof = (cq.Workplane("XZ").moveTo(0, z0).lineTo(p.hub_r, z0).lineTo(p.hub_r, z1 - r)
-            .radiusArc((p.hub_r - r, z1), -r).lineTo(0, z1).close().revolve(360, (0, 0), (0, 1)))
-    h = h.intersect(spin(prof, 90))
-    for a in p.jaw_angles:
-        s = p.jaw_w / 2 + p.slide_fit
-        h = h.cut(spin(box(p.bore_r - 3, 44, -s, s, z0 - 1, z1 + 1), a))
-        nut = hexagon(p.m4_nut, (43.9, 0, p.jaw_screw_z), (1, 0, 0), (0, 1, 0), 3.7)
-        nut = nut.union(box(43.9, 47.6, -p.m4_nut / 2, p.m4_nut / 2, p.jaw_screw_z, z1 + 1))
-        h = h.cut(spin(nut, a)).cut(spin(cyl(p.m4_hole / 2, (43, 0, p.jaw_screw_z), (1, 0, 0), 12), a))
-    s = p.cap_leg_w / 2 + p.cap_fit
-    for a in p.cap_angles:
-        h = h.cut(spin(xz_prism(_cap_channel(), -s, s), a))
-    for a in p.hub_screw_angles:
-        x, y = polar(p.hub_screw_r, a)
-        h = h.cut(zcyl(p.m3_hole / 2, z0 - 1, z1 + 1, x, y)).cut(zcyl(3.25, 23, z1 + 1, x, y))
-    return h
-
-
-def hub_half_a():
-    return _hub().intersect(box(0.2, 60, -60, 60, 0, 40))
-
-
-def hub_half_b():
-    return _hub().intersect(box(-60, -0.2, -60, 60, 0, 40))
-
-
-V_JAW = math.radians(15)  # 150 degrees included
-
-
-def jaw(size=None):
-    """One jaw, at angle 0, for a knob of the given size."""
-    size = p.knob_d if size is None else size
-    r, y1, t = size / 2, p.jaw_w / 2, math.tan(V_JAW)
-    apex = r / math.cos(V_JAW)
-    top = p.knob_top_z + 3
-
-    def face(back, z0, z1):
-        a = apex + back
-        return prism("XY", [(a, 0), (a - y1 * t, -y1), (p.jaw_rear_r, -y1),
-                            (p.jaw_rear_r, y1), (a - y1 * t, y1)], z0, z1)
-
-    b = face(p.pad_t, p.ring_face + .5, top)
-    b = b.union(face(p.pad_t - 1.2, p.ring_face + .5, p.ring_face + 2.5))      # ledge under the pad
-    lip = box(r - 6, p.jaw_rear_r, -y1, y1, p.knob_top_z, top)
-    lip = lip.edges("|Y and <X and >Z").fillet(1.5).edges("|Y and <X and <Z").fillet(1.0)
-    b = b.union(lip)
-    b = b.edges("|Z and >X").chamfer(0.8)
-    # a palm lands here when braking, so take the top corners off
-    b = b.intersect(prism("YZ", [(-y1, 0), (y1, 0), (y1, top - 1), (y1 - 1, top), (1 - y1, top), (-y1, top - 1)],
-                          0, 60))
-    return b.cut(cyl(2.25, (p.jaw_rear_r - 1, 0, p.jaw_screw_z), (1, 0, 0), 5))
-
-
-def jaw_pad(size=None):
-    """TPU pad, glued in the jaw's shallow V. Fits every jaw."""
-    size = p.knob_d if size is None else size
-    a, y1, t = size / 2 / math.cos(V_JAW), p.jaw_w / 2, math.tan(V_JAW)
-    b = a + p.pad_t
-    return prism("XY", [(a, 0), (a - y1 * t, -y1), (b - y1 * t, -y1), (b, 0), (b - y1 * t, y1),
-                        (a - y1 * t, y1)], p.ring_face + 2.7, p.knob_top_z - .2)
-
-
-def palm_cap():
-    """The rider presses and turns this. It stands on the knob between the jaws.
-
-    Its legs turn the hub but slide freely down through the hub and gear. So a press reaches
-    the knob even if the collar is stuck. Small hooks stop the cap lifting off.
-    """
-    top, r, w = p.cap_top, p.cap_r, p.cap_leg_w / 2
-    b = (cq.Workplane("XZ").moveTo(0, top - 3.5).lineTo(r - 3, top - 3.5).lineTo(r - 3, top - p.cap_rim_h)
-         .lineTo(r, top - p.cap_rim_h).lineTo(r, top - 2.5).radiusArc((r - 2.5, top), -2.5).lineTo(0, top)
-         .close().revolve(360, (0, 0), (0, 1)))
-    b = spin(b, 30)
-    for k in range(18):                             # shallow grip flutes, below the rounded edge
-        x, y = polar(r + 3.2, 20 * k)
-        b = b.cut(zcyl(4, top - p.cap_rim_h - 1, top - 3.5, x, y))
-    r0, r1 = p.cap_leg_r
-    for a in p.cap_angles:
-        b = b.union(spin(box(0, 33, -3, 3, p.cap_foot, top - 3), a))
-        h = p.cap_hook_r
-        leg = xz_prism([(r0, top - 3), (r0, 13.5), (r1 - .8, 13.5), (h, 13.5 + h - r1 + .8), (h, HOOK_Z),
-                        (r1, HOOK_Z + h - r1), (r1, top - 3)], -w, w)
-        b = b.union(spin(leg, a))
-    return b.union(zcyl(7, p.cap_foot, top - 3)).clean()
-
-
-# --- drive --------------------------------------------------------------------
-HUB_Z = (p.teeth_bot - 9, p.teeth_bot)
-SET_Z = p.teeth_bot - 4.5
-
-
-def _pinion_blank():
-    """Pinion on the Z axis, before its shaft bore is cut."""
-    g = gear(p.pinion_teeth, p.teeth_bot, p.teeth_top)
-    g = g.union(zcyl(11, *HUB_Z).faces("<Z").chamfer(.5))
-    g = g.cut(zcyl(p.bearing_d / 2 + .025, p.teeth_top - p.bearing_w, p.teeth_top + 1))
-    z = p.teeth_top - p.bearing_w
-    g = g.cut(zcyl(5, p.teeth_top - 10, p.teeth_top))
-    # 45 degree cone under the seat, so the seat is only 1 mm of overhang when printed upside down
-    g = g.cut(cq.Workplane(obj=cq.Solid.makeCone(5, 7, 2, cq.Vector(0, 0, z - 2))))
-    mouth = cq.Workplane(obj=cq.Solid.makeCone(p.bearing_d / 2 + .025, p.bearing_d / 2 + .525, .5,
-                                             cq.Vector(0, 0, p.teeth_top - .5)))
-    g = g.cut(mouth)
-    for a in (0, 90):
-        g = g.cut(spin(cyl(p.m3_hole / 2, (1, 0, SET_Z), (1, 0, 0), 15), a))
-        g = g.cut(spin(box(4.5, 7.1, -p.m3_nut / 2, p.m3_nut / 2, HUB_Z[0] - 1, SET_Z + 3.5), a))
-    return g
-
-
-def _pinion(d_bore):
-    top = HUB_Z[0] + 18
-    bore = zcyl(p.shaft_d / 2 + .05, HUB_Z[0] - 1, top)
-    if d_bore:
-        flat = p.shaft_across_flat - p.shaft_d / 2 + .05
-        bore = bore.intersect(box(-10, flat, -10, 10, -200, 200))
-    return _pinion_blank().cut(bore)
-
-
-def _place_pinion(g):
-    return spin(g, 180 / p.pinion_teeth).translate((p.centre, 0, 0))
-
-
-def pinion_round():
-    return _place_pinion(_pinion(False))
+def _place(g):
+    """Puts a gap of the pinion opposite a tooth of the ring."""
+    pitch = 360 / p.ring_teeth
+    off = 90 % pitch                                       # from the ring's nearest tooth to +Y, clockwise
+    return spin(g, -90 + 180 / p.pinion_teeth + off * p.ring_teeth / p.pinion_teeth).translate((0, p.centre, 0))
 
 
 def pinion_d():
-    return _place_pinion(_pinion(True))
+    return _place(_pinion(True))
 
 
-ARM_Z = (p.teeth_top + 1, p.teeth_top + 9)
-GUARD_BOLT_Z = (-20.0, 0.0)
+def pinion_round():
+    return _place(_pinion(False))
 
 
-def bearing_post():
-    """C shape in the YZ plane. Holds the pinion's top bearing."""
-    z0, (a0, a1) = p.plate_top, ARM_Z
-    x0 = 62.5 + DX
-    foot = box(x0, 96 + DX, 20, 56, z0, z0 + 10).edges("|Z and >Y").chamfer(2)
-    up = box(x0, 89 + DX, 20, 36, z0, a1)
-    arm = box(x0, 82 + DX, -9, 36, a0, a1).edges("|X and <Y").chamfer(1.5)
-    b = foot.union(up).union(arm).clean()
-    fil = (prism("YZ", [(36, z0 + 10), (41, z0 + 10), (36, z0 + 15)], x0, 89 + DX)
-           .cut(cyl(5, (x0 - 1, 41, z0 + 15), (1, 0, 0), 40)))
-    gus = (prism("YZ", [(20, a0), (17, a0), (20, a0 - 3)], x0, 82 + DX)
-           .cut(cyl(3, (x0 - 1, 17, a0 - 3), (1, 0, 0), 40)))
-    b = b.union(fil).union(gus)
-    c = p.centre
-    b = b.cut(zcyl(2.6, a0 - 1, a1 + 1, c, 0))
-    b = b.cut(hexagon(p.m5_nut, (c, 0, a0 - 1), (0, 0, 1), (1, 0, 0), 5.9))
-    for x in (66, 82):
-        b = b.cut(slot_z(x + DX, x + 8 + DX, 47, p.m4_hole, z0 - 1, z0 + 11))
-    for z in GUARD_BOLT_Z:
-        b = b.cut(cyl(p.m3_hole / 2, (x0 - 1, 28, z), (1, 0, 0), 40))
-        b = b.cut(hexagon(p.m3_nut, (x0 - 1, 28, z), (1, 0, 0), (0, 1, 0), 4))
-    return b
-
-
-def mesh_guard():
-    c = p.centre
-    r0 = 89 + DX - c                                # its flat wall bolts to the post's back face
-    r1 = r0 + 2.5
-    zlo, zhi = p.teeth_bot - 5, p.fixed_top
-    zroof = ARM_Z[1] + .25
-    far = 60.0
-    a = math.radians(-123)
-    mid = math.radians(-61.5)
-    sector = prism("XY", [(c, 0), (c + far * math.cos(a), far * math.sin(a)),
-                          (c + 2 * far * math.cos(mid), 2 * far * math.sin(mid)), (c + far, 0)], zlo, zhi)
-    shell = ring(r0, r1, zlo, zhi, c, 0).intersect(sector)
-    side_wall = box(c + r0, c + r1, 0, 36, zlo, zhi).cut(
-        box(c, c + 30, 19, 40, zlo - 1, p.plate_top + 11))
-    roof = zcyl(r1, zroof, zhi, c, 0).union(box(c, c + r1, 0, 36, zroof, zhi)).union(
-        box(62.5 + DX, c + r1, 0, 36, zroof, zhi))
-    roof = roof.cut(zcyl(p.keepout_r + .7, zroof - 1, zhi + 1))
-    roof = roof.cut(zcyl(5.5, zroof - 1, zhi + 1, c, 0))      # the pin's head sits in this hole
-    brace = prism("XZ", [(c + r0, zroof), (c + r0 - 3, zroof), (c + r0, zroof - 3)], -19.5, 0)
-    g = shell.union(side_wall).union(roof).union(brace).clean()
-    for z in GUARD_BOLT_Z:
-        g = g.cut(cyl(p.m3_hole / 2, (c + 10, 28, z), (1, 0, 0), 20))
-    return g
-
-
-# --- mount --------------------------------------------------------------------
-def motor_housing():
-    t, b, yi, yo = p.plate_top, p.plate_bot, p.motor_side_y, p.wall_out
-    x0, x1 = 46 + DX, 98 + DX
-    h = box(x0, x1, -46, 56, b, t)
-    h = h.edges("|Z and >X").chamfer(3)
-    h = h.union(box(64 + DX, 96 + DX, 41, 56, b - 4, b))
-    for s in (-1, 1):
-        ya, yb = sorted((s * yi, s * yo))
-        w = xz_prism([(x0, b), (x1, b), (x1, b - 74), (60 + DX, b - 74), (60 + DX, b - 56),
-                      (x0, b - 56)], ya, yb)
-        # window: its pointed end is uppermost while printing
-        w = w.cut(xz_prism([(57 + DX, b - 9), (89 + DX, b - 9), (89 + DX, b - 27),
-                            (73 + DX, b - 43), (57 + DX, b - 27)], ya - 1, yb + 1))
-        h = h.union(w)
-        ea, eb = sorted((s * (yo - 1), s * 46))
-        ear = box(x0, x0 + p.ear_t, ea, eb, b - 56, b)
-        ear = ear.cut(cyl(p.m5_hole / 2, (x0 - 1, s * 36, p.ear_slot_z[1]), (1, 0, 0), 10))
-        ear = ear.cut(cyl(p.m5_hole / 2, (x0 - 1, s * 36, p.ear_slot_z[0]), (1, 0, 0), 10))
-        ear = ear.cut(box(x0 - 1, x0 + 9, s * 36 - p.m5_hole / 2, s * 36 + p.m5_hole / 2,
-                          *p.ear_slot_z))
-        h = h.union(ear)
-        # 45 degree gussets: wall to plate, and ear to wall
-        h = h.union(prism("YZ", [(s * (yo - .5), b + .5), (s * (yo + 4), b + .5), (s * (yo + 4), b),
-                                 (s * yo, b - 4), (s * (yo - .5), b - 4)], x0, x1 - 3))
-        h = h.union(prism("XY", [(x0 + p.ear_t - .5, s * (yo - .5)), (x0 + p.ear_t + 3, s * (yo - .5)),
-                                 (x0 + p.ear_t + 3, s * yo), (x0 + p.ear_t, s * (yo + 3)),
-                                 (x0 + p.ear_t - .5, s * (yo + 3))], b - 56, b))
-    for x in (78, 94):                              # ribs under the post: they resist push along the tube
-        h = h.union(prism("YZ", [(yo - .5, b + .5), (54, b + .5), (54, b - 2), (yo, b - 29), (yo - .5, b - 29)],
-                          x + DX, x + 4 + DX))
-    xa, xb = p.centre0 + p.slide_min, p.centre0 + p.slide_max
-    h = h.cut(slot_z(xa, xb, 0, p.motor_boss_d + .6, b - 1, b + 2.4))
-    h = h.cut(slot_z(xa, xb, 0, 8, b - 1, t + 1))
-    for sx in (-1, 1):
-        for sy in (-1, 1):
-            q = p.motor_hole / 2
-            h = h.cut(slot_z(xa + sx * q, xb + sx * q, sy * q, p.m3_hole, b - 1, t + 1))
-    for x in (72, 88):
-        h = h.cut(zcyl(p.m4_hole / 2, b - 10, t + 1, x + DX, 47))
-        h = h.cut(hexagon(p.m4_nut, (x + DX, 47, b - 5), (0, 0, 1), (0, 1, 0), 6.4))
-    h = h.cut(cyl(p.m5_hole / 2, (p.brace_top[0], -60, p.brace_top[1]), (0, 1, 0), 120))
-    return h.cut(zcyl(3, b - 1, t + 1, 92 + DX, -40))
-
-
-V_SADDLE = math.radians(10)  # 160 degrees included
-
-
+# --- the case -----------------------------------------------------------------
 def tilted(wp):
-    """Slope a part with the tube. Higher on the -Y side, which is the brace side."""
-    m = p.tube_mid_z
-    return wp.rotate((0, 0, m), (1, 0, m), -math.degrees(p.tilt)) if p.tilt else wp
+    return wp.rotate((0, 0, p.tube_mid0), (1, 0, p.tube_mid0), p.tube_tilt) if p.tube_tilt else wp
 
 
-def brace_side(wp):
-    """The brace side is +Y when the tube rises that way."""
-    return wp.mirror("XZ") if p.tube_tilt > 0 else wp
+def outline(discs, step=6):
+    """Smooth outline round some discs (r, y) on the centre line."""
+    pts = np.array([(r * math.cos(t), y + r * math.sin(t)) for r, y in discs for t in np.radians(np.arange(0, 360, step))])
+    return [tuple(pts[i]) for i in ConvexHull(pts).vertices]
 
 
-def saddle_face_x():
+def tube_solid(extra, y0, y1):
+    w, h, m = p.tube_w / 2 + extra, p.tube_h / 2 + extra, p.tube_mid0
     if p.tube_shape == "flat":
-        return p.tube_w / 2 + p.rubber_t
-    return p.v_apex(p.tube_w / 2, p.tube_h / 2)
+        t = box(-w, w, y0, y1, m - h, m + h).edges("|Y").fillet(3)
+    else:
+        t = cq.Workplane("XZ").center(0, m).ellipse(w, h).extrude(y1 - y0).translate((0, y1, 0))
+    return tilted(t)
 
 
-def saddle_profile(back):
-    """(x, z) outline of the saddle with its back at the given x."""
-    f, m, h, c = saddle_face_x(), p.tube_mid_z, 25.0, 3.0
-    d = 0 if p.tube_shape == "flat" else h * math.tan(V_SADDLE)
-    return [(f, m), (f - d, m + h), (back - c, m + h), (back, m + h - c), (back, m - h + c),
-            (back - c, m - h), (f - d, m - h)]
+def case_screws():
+    """(y, z) of each screw. They run along X, through the left half into the right half."""
+    low = -5.5
+    rows = [(p.col_rear, p.case_top - 6), (p.col_rear, p.motor_face - 22),
+            (p.col_front, p.case_top - 6), (p.col_front, p.motor_bot + 20)]
+    for y in (p.col_rear + 2, p.centre / 2 - 2, p.col_front - 2):
+        rows.append((y, p.tube_low + y * math.tan(p.tilt) + low))
+    return rows
 
 
-def saddle_bolt_seat():
-    return saddle_face_x() + 4.2
+def _case():
+    f, top, c = p.motor_face, p.case_top, p.centre
+    y0, y1 = p.col_rear - 5, p.col_front + 5
+    r2 = p.pinion_tip_r + .6 + p.wall
+    # lower body round tube and motor, its underside parallel to the tube
+    w, u = p.body_half, p.tube_low
+    keel = xz_prism([(-w, u - p.wall + 12), (-13, u - p.wall), (-13, u - 11), (13, u - 11), (13, u - p.wall),
+                     (w, u - p.wall + 12), (w, 200), (-w, 200)], y0 - 60, y1 + 60)
+    b = box(-w, w, y0, y1, -300, f + p.ledge_t - 2).edges("|Z").fillet(14).intersect(tilted(keel))
+    # skirt round the push knob's path, then the gear housing, tapering down to the body
+    b = b.union(zcyl(p.bore_r + p.wall, p.tube_mid0, f))
+    shape = outline([(p.shell_r, 0), (r2, c), (13, y0 + 12), (13, y1 - 12)])
+    z = f - 3
+    b = b.union(prism("XY", shape, z, top - 2)).union(
+        cq.Workplane("XY").workplane(offset=top - 2).polyline(shape).close().extrude(2, taper=40))
+    drop = max(p.shell_r - w, 4)
+    low = [(min(max(x, -w), w), y) for x, y in shape]
+    b = b.union(cq.Workplane("XY").workplane(offset=z).polyline(shape).close().workplane(offset=-drop).polyline(low).close().loft(ruled=True))
+    b = b.union(box(-10, 10, y0, y0 + 11, p.tube_mid0, f)).union(box(-10, 10, y1 - 11, y1, p.tube_mid0, f))
+    b = b.union(zcyl(9, top - 1, p.dome_top, 0, c))    # over the motor shaft
+
+    b = b.cut(tube_solid(p.pad_t, y0 - 80, y1 + 80))
+    b = b.cut(zcyl(p.bore_r, p.tube_mid0, f + p.ledge_t + 1))
+    b = b.cut(zcyl(p.ring_tip_r + .6, f + p.ledge_t, p.roof_z)).cut(zcyl(p.pinion_tip_r + .6, f + p.ledge_t, p.roof_z, 0, c))
+    b = b.cut(zcyl(p.journal_r + p.run, p.roof_z - 1, top + 9))
+    h = p.motor_half
+    b = b.cut(box(-h, h, c - h, c + h, p.motor_bot, f))
+    b = b.cut(zcyl(p.motor_boss_d / 2 + .4, f - 1, f + p.ledge_t + 1, 0, c))
+    b = b.cut(zcyl(p.shaft_d / 2 + 1, f, f + p.shaft_len + 1.5, 0, c))
+    b = b.cut(box(-9, 9, c, y1 + 5, p.motor_bot, p.motor_bot + 13))          # motor plug and cable
+    for y in (c - 12, c, c + 12):                                            # cooling
+        b = b.cut(box(-90, 90, y - 2.5, y + 2.5, p.motor_bot + 4, f - 5))
+    for y, z in case_screws():
+        b = b.cut(cyl(p.screw_hole / 2, (-6.1, y, z), (1, 0, 0), 6.2)).cut(cyl(p.screw_head / 2, (-100, y, z), (1, 0, 0), 94))
+        b = b.cut(cyl(p.screw_tap / 2, (0, y, z), (1, 0, 0), 12))
+    return b.clean()
 
 
-def frame_saddle():
-    b = xz_prism(saddle_profile(p.x_saddle_back), -73, 73)
-    m = p.tube_mid_z
-    for s in (-1, 1):
-        ya, yb = sorted((s * 48, s * 70))
-        b = b.cut(box(p.x_saddle_back - 2.5, p.x_saddle_back + 1, ya, yb, m - 40, m + 40))
-        y = s * 36
-        hole = None
-        for d in (-1.25, 1.25):
-            c = cyl(p.m5_hole / 2, (0, y + d, m), (1, 0, 0), 100)
-            x = hexagon(p.m5_nut, (0, y + d, m), (1, 0, 0), (0, 0, 1), saddle_bolt_seat())
-            hole = c.union(x) if hole is None else hole.union(c).union(x)
-        hole = hole.union(box(0, 100, y - 1.25, y + 1.25, m - p.m5_hole / 2, m + p.m5_hole / 2))
-        hole = hole.union(box(0, saddle_bolt_seat(), y - 1.25, y + 1.25, m - p.m5_nut / 2, m + p.m5_nut / 2))
-        b = b.cut(hole)
-    return b
+@lru_cache(maxsize=None)
+def _half(s):
+    return _case().intersect(box(0 if s > 0 else -200, 200 if s > 0 else 0, -300, 300, -300, 300))
 
 
-def mount_shim(thick=2.0, wedge=0.0):
-    """U-shaped shim for one bolt. Lies on z = 0 with its slot open toward -Y."""
-    b = box(-11, 11, -23, 23, 0, 12).edges("|Z").chamfer(2)
-    b = b.cut(slot_z(0, 0, 0, p.m5_hole + .3, -1, 20)).cut(box(-2.9, 2.9, -30, 0, -1, 20))
-    top = thick + 46 * math.tan(math.radians(wedge))
-    return b.intersect(prism("YZ", [(-23, 0), (23, 0), (23, top), (-23, thick)], -20, 20))
+def case_left():
+    return _half(-1)
 
 
-def support_brace():
-    """Flat bar with its top bolt at the housing and a long slot at the tube end."""
-    L, w = 98.0, 8.0
-    b = box(0, L, -w, w, 0, 8).union(zcyl(w, 0, 8)).union(zcyl(w, 0, 8, L))
-    b = b.faces("<Z or >Z").chamfer(.6)
-    b = b.cut(zcyl(p.m5_hole / 2, -1, 9)).cut(slot_z(58, L, 0, p.m5_hole, -1, 9))
-    (xt, zt), (xl, zl) = p.brace_top, p.brace_low
-    b = b.rotate((0, 0, 0), (1, 0, 0), 90).translate((0, p.brace_y1, 0))   # now y0..y1, along X
-    return b.rotate((0, 0, 0), (0, 1, 0), -math.degrees(math.atan2(zl - zt, xl - xt))).translate((xt, 0, zt))
+def case_right():
+    return _half(1)
 
 
-def foot_face_z():
-    return p.tube_mid_z - p.foot_face
-
-
-def foot_profile():
-    f, w = foot_face_z(), .4 * p.tube_w
-    d = 0 if p.tube_shape == "flat" else w * math.tan(V_SADDLE)
-    z = f - 10
-    return [(0, f), (w, f + d), (w, z + 2), (w - 2, z), (2 - w, z), (-w, z + 2), (-w, f + d)]
-
-
-def brace_foot():
-    """Drawn level, sloped with the tube, then cut square to the brace, with a square tab."""
-    y0, zl = p.brace_y0, foot_face_z() - 10
-    b = xz_prism(foot_profile(), -73, y0 + 20)
-    # strap channel. Its outer end slopes at 45 degrees so it prints without support
-    b = b.cut(prism("YZ", [(-48, zl - 1), (-48, zl + 2.5), (-69, zl + 2.5), (-71.5, zl), (-71.5, zl - 1)],
-                    -60, 60))
-    b = tilted(b).intersect(box(-100, 100, -200, y0, -400, 0))
-    (x, z), zb = p.brace_low, p.foot_bot
-    w, up = .4 * p.tube_w, 2 + 8 * math.tan(p.tilt)
-    far = max(w - 2, x + 8)
-    tab = xz_prism([(2 - w, zb + up), (far, zb + up), (far, min(zb, z + 8)), (x + 8, z), (x - 8, z),
-                    (2 - w, zb)], y0 - 8, y0)
-    b = b.union(tab).union(cyl(8, (x, y0 - 8, z), (0, 1, 0), 8))
-    return b.cut(cyl(p.m5_hole / 2, (x, y0 - 20, z), (0, 1, 0), 40)).clean()
-
-
-# --- electronics box. Inside corner at x = y = z = 0 --------------------------
+# --- electronics box ----------------------------------------------------------
 LID_POSTS = [(4.5, 49, 1, 0), (70.5, 4.5, 0, 1), (170.5, 43, -1, 0), (92.5, 83.5, 0, -1)]
 
 
@@ -578,38 +379,23 @@ def g1_caliper_slider():
     return b.cut(box(-1, 26, -.2, 18.2, -.2, 3.3)).cut(box(-1, 7, 8, 18.2, 3, 7))
 
 
-def g2_envelope():
-    r = box(46 + DX, 101 + DX, -46, 56, 0, 1.2).edges("|Z and >X").fillet(4)
-    r = r.cut(box(54 + DX, 93 + DX, -38, 48, -1, 2))
-    return r.union(zcyl(p.keepout_r, 0, 1.2)).cut(zcyl(p.bore_r, -1, 2))
+def g2_tube_left():
+    """A slice of the case. The pair should clamp the tube, with your grip strip in place."""
+    y = p.col_front - 2
+    return case_left().intersect(box(-200, 200, y - 6, y + 6, -400, p.motor_bot - 1))
 
 
-def g3_ring_arc():
-    half = 180 / p.ring_teeth * 6
-    g = gear(p.ring_teeth, 0, 8)
-    x, y = polar(90, half)
-    wedge = prism("XY", [(0, 0), (x, -y), (x, y)], -1, 9)
-    g = g.intersect(wedge).cut(box(-1, p.ring_pitch_r - 12, -40, 40, -1, 9))
-    return g.union(box(0, p.ring_pitch_r - 11, -7, 7, 0, 8)).union(zcyl(9, 0, 8)).cut(zcyl(2.55, -1, 9))
+def g2_tube_right():
+    y = p.col_front - 2
+    return case_right().intersect(box(-200, 200, y - 6, y + 6, -400, p.motor_bot - 1))
 
 
-def g3_pinion_slice():
-    return gear(p.pinion_teeth, 0, 8).cut(zcyl(2.55, -1, 9))
+def g3_knob_ring():
+    """A slice of the push knob. It should push onto the bike's knob and turn it without slipping."""
+    return push_knob().intersect(zcyl(100, -13, -1))
 
 
-def g3_base():
-    b = box(-11, p.centre + 11, -11, 11, 0, 4).edges("|Z").fillet(4)
-    for x in (0, p.centre):
-        b = b.union(zcyl(4.5, 4, 5, x)).union(zcyl(2.45, 4, 15, x).faces(">Z").chamfer(.5))
-    return b
-
-
-def g4_jaw_coupon():
-    x, y = polar(90, 21)
-    return _hub().intersect(prism("XY", [(0, 0), (x, -y), (x, y)], 0, 40))
-
-
-# --- dummy parts for the assembly. Bought, or part of the bike ----------------
+# --- stand-ins: bought, or part of the bike ------------------------------------
 def bolt(d, length, pos, direction, head_d=0.0, head_h=0.0, hex_dir=None):
     """Shank from pos along direction; the head sits behind pos. Shank 0.1 under size."""
     v = cq.Vector(*direction).normalized()
@@ -623,92 +409,28 @@ def bolt(d, length, pos, direction, head_d=0.0, head_h=0.0, hex_dir=None):
     return b
 
 
-def nut(d, flats, thick, pos, direction, flat_dir):
-    return hexagon(flats, pos, direction, flat_dir, thick).cut(
-        cyl(d / 2, pos, direction, thick))
-
-
 def knob():
-    r, z1 = p.knob_d / 2, p.knob_top_z
-    k = zcyl(r, z1 - p.knob_h, z1)
-    for a in (60, 180, 300):
-        x, y = polar(r + 14, a)
-        k = k.cut(zcyl(16.5, -100, 100, x, y))
-    return k.faces(">Z").edges().fillet(3)
+    return zcyl(p.knob_d / 2, -p.knob_h, 0).faces(">Z").edges().fillet(2)
 
 
 def rod():
-    return zcyl(p.rod_d / 2, -75, p.knob_top_z - p.knob_h + 1)
-
-
-def rubber(foot=False):
-    """Rubber sheet in the V of the saddle or the brace foot, trimmed to the tube."""
-    k = p.rubber_t / (1 if p.tube_shape == "flat" else math.cos(V_SADDLE))
-    if foot:
-        pts, w = foot_profile(), .4 * p.tube_w
-        line = [(-w, pts[6][1]), pts[0], (w, pts[1][1])]
-        r = xz_prism(line + [(x, z + k) for x, z in reversed(line)], -73, p.brace_y0)
-        r = r.intersect(box(1 - w, w - 1, -80, 0, -300, 0))
-    else:
-        pts = saddle_profile(p.x_saddle_back)
-        line = [pts[1], pts[0], pts[6]]
-        r = xz_prism(line + [(x - k, z) for x, z in reversed(line)], -73, 73)
-        m = p.tube_mid_z
-        r = r.intersect(box(-90, 90, -80, 80, m - 24, m + 24))
-    return r
-
-
-def _tube_points(extra=0.0, n=72):
-    w, h, m = p.tube_w / 2 + extra, p.tube_h / 2 + extra, p.tube_mid_z
-    if p.tube_shape == "flat":
-        return [(-w, m - h), (w, m - h), (w, m + h), (-w, m + h)]
-    return [(w * math.cos(t), m + h * math.sin(t)) for t in np.linspace(0, 2 * math.pi, n, endpoint=False)]
-
-
-def tube():
-    """3 mm wall, for the picture only. The real wall and hole were not measured."""
-    if p.tube_shape == "flat":
-        t, bore = xz_prism(_tube_points(), -95, 95), xz_prism(_tube_points(-3), -96, 96)
-    else:
-        t, bore = (cq.Workplane("XZ").workplane(offset=-95).center(0, p.tube_mid_z).ellipse(
-            p.tube_w / 2 - k, p.tube_h / 2 - k).extrude(190) for k in (0, 3))
-    return t.cut(bore).cut(zcyl(p.rod_d / 2 + 2, p.tube_mid_z, 0))
-
-
-def strap(positive_y):
-    """Stretched loop round the tube and saddle, and round the brace foot on the -Y side."""
-    m, back = p.tube_mid_z, p.x_saddle_back
-    pts = _tube_points(.1)
-    front = saddle_profile(back)[1][0]
-    pts += [(x, m + k * z) for k in (-1, 1) for x, z in ((front, 25), (back - 3, 25), (back - 2.5, 24.5))]
-    if not positive_y:
-        pts += [(k * .4 * p.tube_w, foot_face_z() - 7.5) for k in (-1, 1)]
-    pts = np.array(pts)
-    hull = [tuple(q) for q in pts[ConvexHull(pts).vertices]]
-    y0, y1 = (49, 69) if positive_y else (-69, -49)
-    inner = xz_prism(hull, y0, y1)
-    wire = cq.Workplane("XZ").workplane(offset=-y1).polyline(hull).close().offset2D(p.strap_t)
-    return wire.extrude(y1 - y0).cut(inner)
+    return zcyl(p.rod_d / 2, p.tube_mid0 + 5, -p.knob_h)
 
 
 def motor():
-    b, c, q = p.plate_bot, p.centre, p.motor_w / 2
-    m = box(c - q, c + q, -q, q, b - p.motor_len, b).edges("|Z").chamfer(4)
-    m = m.union(zcyl(p.motor_boss_d / 2, b, b + p.motor_boss_h, c))
-    for sx in (-1, 1):
-        for sy in (-1, 1):
-            m = m.cut(zcyl(1.5, b - 5, b + 1, c + sx * 15.5, sy * 15.5))
-    return m
+    f, h, c = p.motor_face, p.motor_w / 2, p.centre
+    m = box(-h, h, c - h, c + h, p.motor_bot, f).edges("|Z").chamfer(4)
+    m = m.union(zcyl(p.motor_boss_d / 2, f - 1, f + p.motor_boss_h, 0, c))
+    return m.union(box(-8, 8, c + h - 1, c + h + 7, p.motor_bot + 1, p.motor_bot + 11))
 
 
 def motor_shaft():
-    b = p.plate_bot
-    s = zcyl(p.shaft_d / 2, b + p.motor_boss_h, b + p.shaft_len)
+    s = zcyl(p.shaft_d / 2, p.motor_face + p.motor_boss_h, p.motor_face + p.shaft_len)
     if p.shaft_flat:
-        s = s.cut(box(p.shaft_across_flat - p.shaft_d / 2, 9, -9, 9, b + 5, b + 99))
-    return _place_pinion(s)
+        s = s.cut(box(p.shaft_across_flat - p.shaft_d / 2, 5, -5, 5, p.gear_z0 - 1, 200))
+    return _place(s)
 
 
-def bearing():
-    z = p.teeth_top - p.bearing_w
-    return ring(p.bearing_bore / 2, p.bearing_d / 2, z, p.teeth_top, p.centre, 0)
+def tube():
+    return tube_solid(0, p.col_rear - 45, p.col_front + 45).cut(tube_solid(-3, -400, 400)).cut(
+        zcyl(p.rod_d / 2 + 2, p.tube_mid0, 100))

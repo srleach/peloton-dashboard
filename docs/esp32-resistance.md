@@ -1,6 +1,6 @@
 # Automatic resistance: design proposal
 
-Status: proposal, nothing built. A first draft of the printed parts and wiring is in [hardware/resistance](../hardware/resistance/README.md). It is for test fitting only. **[A]** marks an assumption to verify on the bike before relying on it.
+Status: proposal, nothing built. A second draft of the printed parts and wiring is in [hardware/resistance](../hardware/resistance/README.md). It is for test fitting only. **[A]** marks an assumption to verify on the bike before relying on it.
 
 ## Goal
 
@@ -8,12 +8,12 @@ The app sets a resistance target and a motor turns the knob to it. The rider can
 
 ## Hardware
 
-- ESP32 dev board, stepper driver, and a 12 V supply of about 2 A **[A]** for the motor only. A TMC2209 in UART mode (current limit, StallGuard) is the long-term choice. Draft 1 uses an A4988 or DRV8825 until the TMC's power-off behaviour is tested.
+- ESP32 dev board, stepper driver, and a 12 V supply of about 2 A **[A]** for the motor only. A TMC2209 in UART mode (current limit, StallGuard) is the long-term choice. The draft uses an A4988 or DRV8825 until the TMC's power-off behaviour is tested.
 - The ESP32 takes 5 V from its own USB supply for now. The tablet's USB port may replace it, if it [passes the port test](../hardware/resistance/ELECTRONICS.md).
-- NEMA 17 stepper of about 0.4 N·m **[A]**, driving a ring gear on the knob at 4:1. A belt at about 3:1 is the fallback: it pulls on the knob's rod all the time and drags on the brake press. Measure knob torque across its range first, then size the motor for twice the peak.
-- The drive must let the knob **slide down freely** for the brake. In draft 1 the ring gear slides down a tall, fixed pinion. A palm cap stands on the knob, so the rider's hand stays above the fixed parts.
+- NEMA 17 stepper of about 0.4 N·m **[A]**, standing on the frame tube in line with the bike, driving a toothed ring round the knob at about 2:1. Measure knob torque across its range first, then size the motor for twice the peak.
+- The drive must let the knob **slide down freely** for the brake. In draft 2 a red push knob stands on the bike's knob and slides down through the toothed ring, which stays at one height in the case. The gears and motor carry none of the press.
 - No worm or high-ratio gearbox. With the driver off, the rider must be able to turn the knob easily.
-- Home switch near minimum resistance. **Not solved in draft 1:** the knob turns several times, so a switch on the gear cannot mark home. A second switch at the high end is optional.
+- Home switch near minimum resistance. **Not solved yet:** the knob turns several times, so a switch on the gear cannot mark home. A second switch at the high end is optional.
 
 ## Control
 

@@ -1,4 +1,4 @@
-# Electronics, draft 1
+# Electronics, draft 2
 
 Status: **a wiring plan. Nothing here has been built or tested.**
 Read the safety section of [the design note](../../docs/esp32-resistance.md) first. It is binding.
@@ -6,6 +6,27 @@ Parts are in [BOM.md](BOM.md).
 
 Tags used below:
 **[A]** is an assumption to check. **[C]** is a calculation or estimate, not a measurement. **[P]** is a proposed limit. Linked facts have a source.
+
+## 0. First bench tests with nothing bought
+
+You can prove the idea with only the ESP32, driver, motor and PD trigger. This is for the **bench, and for fitting tests with nobody riding.**
+
+| From | To |
+|---|---|
+| PD trigger 12 V and 0 V | Driver VMOT and GND |
+| ESP32 3V3 and GND | Driver VDD and GND |
+| ESP32 GPIO26, 27, 25 | STEP, DIR, EN (directly; **low = on**) |
+| Motor | The driver's four motor pins |
+
+- **The off switch is the 12 V plug.** Keep it in reach. Nothing else here can be trusted to stop the motor.
+- Measure the trigger first (section 11), and do the daughter-board checks (section 3).
+- The driver needs a 100 uF, 35 V capacitor across VMOT and GND, close to it. Many daughter boards have one fitted. If yours does not, take one from the printer's old mainboard. **Do not run without it.**
+- Set the current limit before you connect the motor (section 5).
+- Use an A4988 or DRV8825 here. A TMC driver can be damaged when its logic is powered and 12 V is off.
+- If the ESP32 resets, EN may float and the motor may hold its position. It should not turn without step pulses, but a floating STEP wire can pick up noise.
+- Set EN high when idle. That is also what lets you turn the red knob by hand.
+
+**Draft 2 makes a motor fault less serious:** the brake press does not go through the motor or gears, and the rider can overpower the motor by hand. It can still raise the resistance without being asked. So the full plan below, with its emergency stop and relay, is still what I recommend before anyone rides with it under control.
 
 ## 1. Short answer: power and talk to the ESP32 from the tablet?
 
@@ -243,7 +264,7 @@ The makers count current differently. A4988 and DRV8825 limits are **peak**. TMC
 - A BigTreeTech TMC2209 leaves the factory at [about 0.9 A](https://electronilab.co/wp-content/uploads/2023/10/TMC2209-V1.2-manual.pdf). Turn it down first. On that module clockwise **lowers** the current. Others may differ.
 - With TMC UART control, the software current setting can override the potentiometer.
 - **Know your motor's rating.** Listings for the same old-printer motor, the Creality 42-34, range from 0.8 to 1.5 A. I found no maker's datasheet. Start at half the rating or less. If you do not know it, treat it as 0.8 A and stay at or below 0.5 A RMS.
-- **Torque warning.** The design's 0.27 N.m holding figure needs 1.0 A **RMS**. Setting "1.0 A" on an A4988 or DRV8825 gives 0.7 A RMS and about 0.19 N.m **[C]**, or about 0.75 N.m at the knob. Use 0.7 A RMS only if the knob needs it. Recheck the brake push force after every increase.
+- **Torque.** Setting "1.0 A" on an A4988 or DRV8825 gives 0.7 A RMS and about 0.19 N.m at the motor **[C]**. Through the 2.16:1 gears that is about 0.35 N.m at the knob after losses. The knob is said to turn very easily, so start at 0.35 A RMS and raise it only if it skips. Recheck the brake press after every increase.
 - Fit a heatsink. The A4988 carries [about 1 A](https://www.pololu.com/product/1182) and the DRV8825 [about 1.5 A](https://www.pololu.com/product/2133) without one, in open air. A closed box is worse.
 - Check the motor after 30 min of holding. Keep its case under 50 C **[P]**, because PETG softens.
 
@@ -366,9 +387,9 @@ If the screen peaks above 2.2 A, do not share. Keep a separate 12 V supply for t
 - A capacitor looks like a short circuit for an instant. Shared with the screen, that dip could restart the tablet. Hence the inrush limiter.
 - The limiter only works when cold. Wait a minute before resetting the e-stop after a run.
 - D2 is for short spikes. It will overheat on a steady 20 V. It does not replace measuring the trigger.
-- **Turning the knob by hand makes the motor a generator.** At 2 turns a second the estimate is about 13 V for a motor rated 1.5 A, and **about 25 V for one rated 0.8 A** **[C]**. That is enough to push D2 into conduction. Z1 then protects EN.
+- **Turning the knob by hand makes the motor a generator.** At 2 knob turns a second the estimate is about 7 V for a motor rated 1.5 A, and **about 14 V for one rated 0.8 A** **[C]**. Spun faster, it can push D2 into conduction. Z1 then protects EN.
 - **Do not spin the knob fast with the motor fitted.** With the supply off, C1 can hold a charge and the driver's light can glow.
-- Bench test: power off, spin the shaft by hand, then slowly with a drill. Log VMOT, EN and the temperature of D2. Stop at 20 V on VMOT. Write down the speed, and keep the knob below a quarter of it, because the gears multiply by four.
+- Bench test: power off, spin the shaft by hand, then slowly with a drill. Log VMOT, EN and the temperature of D2. Stop at 20 V on VMOT. Write down the speed, and keep the knob below 40% of it, because the gears multiply by 2.16.
 
 ## 11. PD trigger traps
 

@@ -1,8 +1,8 @@
 """Builds everything: STL, STEP and pictures, then runs the checks.
 
-    python build.py                     all of it, about 2 minutes
+    python build.py                     all of it, about a minute
     python build.py --no-images         skip the pictures
-    python build.py --ranges            try 25 other sets of bike sizes, about 5 minutes
+    python build.py --ranges            try 17 other sets of sizes, about a minute
     python build.py --set knob_d=63 --out /tmp/try     try a value, write elsewhere
 
 Exits with 1 if any check fails.
@@ -47,7 +47,7 @@ def main():
             write_step(w, step / f"{name}.step")
         asm = cq.Assembly(name="knob_turner")
         for i in items:
-            asm.add(i.shape if p.side > 0 else i.shape.mirror("YZ"), name=i.name, color=cq.Color(*i.color))
+            asm.add(i.shape, name=i.name, color=cq.Color(*i.color))
         asm.export(str(step / "assembly.step"), write_pcurves=False)
         clean_step(step / "assembly.step")
         print(f"Wrote {len(plates)} parts and the assembly in {time.time() - start:.0f} s")
@@ -64,14 +64,11 @@ def main():
 
 
 # Bike sizes to try, and whether params.py must refuse them.
-CASES = [("tube_tilt=15", 1), ("tube_tilt=-15", 1), ("tube_tilt=5", 1), ("tube_tilt=-8", 1),
-         ("tube_mid_z=-90 tube_tilt=15", 1), ("tube_mid_z=-98", 1), ("tube_mid_z=-98 tube_h=40", 1),
-         ("tube_mid_z=-68", 1), ("tube_h=80", 1), ("tube_h=70 tube_tilt=-8 tube_mid_z=-90", 1),
-         ("tube_w=30 side=-1", 1), ("tube_w=60", 1), ("tube_shape=flat tube_w=64 tube_h=40", 1),
-         ("tube_shape=flat tube_tilt=10", 1), ("brake_travel=35 tube_mid_z=-90", 1),
-         ("brake_travel=5 knob_d=45 knob_lift=0", 1), ("knob_d=68", 1), ("ring_teeth=64 tube_w=64", 1),
-         ("tube_mid_z=-65", 0), ("tube_mid_z=-70 tube_tilt=15", 0), ("tube_h=80 tube_tilt=15", 0), ("brake_travel=35 tube_tilt=15", 0),
-         ("tube_mid_z=-98 tube_tilt=15", 0), ("tube_w=70", 0), ("knob_d=75", 0)]
+CASES = [("knob_d=45", 1), ("knob_d=75", 1), ("motor_len=20 shaft_len=20", 1), ("motor_len=34", 1),
+         ("motor_len=48", 1), ("shaft_len=30 shaft_flat=0", 1), ("tube_tilt=-15 tube_top_z=-82", 1), ("tube_tilt=10 tube_top_z=-82", 1),
+         ("tube_shape=flat tube_w=40 tube_h=80", 1), ("tube_w=70 tube_h=40", 1), ("tube_top_z=-90", 1),
+         ("brake_travel=10 tube_top_z=-55 motor_len=34", 1), ("knob_lift=0", 1),
+         ("tube_top_z=-55", 0), ("tube_tilt=-15", 0), ("brake_travel=40", 0), ("knob_d=80", 0)]
 
 
 def ranges():

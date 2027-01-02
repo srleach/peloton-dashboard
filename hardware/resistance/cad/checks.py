@@ -1,4 +1,6 @@
 """Fit checks with real boolean intersections (manifold3d) on fine meshes."""
+import math
+
 import manifold3d as m3
 import numpy as np
 import trimesh
@@ -73,122 +75,86 @@ def check_fit(rep, items):
     tol = p.overlap_tol
 
     print(f"\n2. Assembled at rest: every pair of {len(names)} solids. Collision means more than {tol} mm3")
-    boxes = {n: np.array(M[n].bounding_box()) for n in names}
-    bad, tested = [], 0
+    bad = []
     for i, a in enumerate(names):
         for b in names[i + 1:]:
-            if np.all(boxes[a][:3] <= boxes[b][3:]) and np.all(boxes[b][:3] <= boxes[a][3:]):
-                tested += 1
-                v = overlap(M[a], M[b])
-                if v > tol:
-                    bad.append(f"{a} / {b}: {v:.2f} mm3")
-    rep.line(not bad, f"{tested} close pairs tested. " + ("; ".join(bad) or "No collisions"))
+            v = overlap(M[a], M[b])
+            if v > tol and {a, b} != {"knob", "push_knob"}:
+                bad.append(f"{a} and {b} by {v:.2f} mm3")
+    rep.line(not bad, "; ".join(bad) or "no collisions")
+    v = overlap(M["knob"], M["push_knob"])
+    rep.line(1 < v < 80, f"the crush ribs bite the bike's knob, as meant: {v:.0f} mm3")
 
-    def group(g):
-        return join(M[n] for n in names if G[n] == g)
-    knob, pin, slide, fixed = group("knob"), group("pinion"), group("slide"), group("fixed")
-    gear = M["ring_gear"]
-    c0 = p.centre
-    drops = np.arange(-p.knob_lift, p.drop + .01, 2.5)
-    step = 360 / p.ring_teeth
+    fixed = join(M[n] for n in names if G[n] == "fixed")
+    case = M["case_left"] + M["case_right"]
+    press = M["knob"] + M["push_knob"]
+    ring = M["ring_gear"]
+    drive = M["pinion"] + M["motor_shaft"]
 
-    def pinion_at(centre, turn):
-        """Pinion turned to suit the ring gear turned by `turn` degrees, at a new centre distance."""
-        return (pin.translate((-c0, 0, 0)).rotate((0, 0, -turn * p.ring_teeth / p.pinion_teeth))
-                .translate((centre, 0, 0)))
+    print("\n3. Brake press: bike knob and push knob move down. Ring, motor and case stay still")
+    heights = [float(h) for h in np.append(np.arange(p.knob_lift, -p.drop, -2.5), -p.drop)]
+    for dx, dy in ((0, 0), (.35, 0), (-.25, .25)):
+        worst = max(overlap(press.translate((dx, dy, h)), ring + fixed + drive) for h in heights)
+        rep.line(worst <= tol, f"{len(heights)} heights from +{p.knob_lift:g} to -{p.drop:g} mm, {math.hypot(dx, dy):.2f} mm off centre: "
+                 f"overlap {worst:.3f} mm3")
+    g = min(gap(press.translate((0, 0, h)), fixed) for h in (p.knob_lift, 0, -p.brake_travel, -p.drop))
+    rep.line(g >= .8, f"smallest gap to the case, motor and tube: {g:.2f} mm (needs 0.8)")
+    left = p.push_top - p.drop - p.case_top
+    rep.line(left >= p.proud - .01, f"{p.margin:g} mm past the full press, the push knob still stands {left:.1f} mm above the case")
+    rep.line(p.push_bot + p.knob_lift < p.gear_z0, "the push knob still fills the ring at its highest position")
+    rest = gap(M["knob"], join([M["push_knob"] ^ m3.Manifold.cylinder(40, 20, 20, 64)]))
+    rep.line(rest < .02, f"the push knob stands on the bike's knob, so the press goes straight to it: gap {rest:.2f} mm")
 
-    print("\n3. Brake stroke: knob group against everything that does not move with it")
-    for centre in (p.centre0 + .1, c0, p.centre0 + p.slide_max):
-        rest = slide.translate((centre - c0, 0, 0)) + fixed
-        vol, small, at = 0.0, 1e9, 0
-        pv = 0.0
-        for d in drops:
-            k = knob.translate((0, 0, -d))
-            vol = max(vol, overlap(k, rest))
-            g = gap(k, rest)
-            if g < small:
-                small, at = g, d
-            pv = max(pv, overlap(k, pinion_at(centre, 0)))
-        rep.line(vol <= tol and pv <= tol and small >= p.min_gap,
-                 f"centres {centre:.1f}: {len(drops)} heights from {-drops[0]:+g} to {-drops[-1]:+g} mm. Largest "
-                 f"overlap {vol:.3f} mm3 (pinion {pv:.3f}). Smallest gap {small:.2f} mm, at {-at:+g} mm")
+    print("\n4. Turning")
+    pitch = 360 / p.ring_teeth
+    back = (0, -p.centre, 0)
 
-    print("\n4. Turning the knob: gear and pinion turn together, 5 degree steps, full turn")
-    near = slide.translate((p.centre0 + .1 - c0, 0, 0)) + fixed
-    for d in sorted({-p.knob_lift, 0.0, p.brake_travel / 2, p.brake_travel, p.drop}):
-        vol, small, pv = 0.0, 1e9, {}
-        for a in range(0, 360, 5):
-            k = knob.rotate((0, 0, a)).translate((0, 0, -d))
-            vol = max(vol, overlap(k, near))
-            small = min(small, gap(k, near))
-            for e in (.1, .5, .9):
-                pv[e] = max(pv.get(e, 0), overlap(k, pinion_at(p.centre0 + e, a)))
-        rep.line(vol <= tol and small >= p.min_gap and max(pv.values()) <= tol,
-                 f"height {-d:+6.1f}: overlap with fixed parts {vol:.3f} mm3, gap {small:.2f} mm; with the pinion at "
-                 + ", ".join(f"+{e}: {v:.3f}" for e, v in pv.items()))
+    def turned(a, off=0.0):
+        return ring.rotate((0, 0, a)), drive.translate(back).rotate((0, 0, -a * p.ring_teeth / p.pinion_teeth)).translate(
+            (0, p.centre + off, 0))
+    steps = [pitch * k / 12 for k in range(12)]
+    for off in (-.15, 0, .5):
+        worst = max(overlap(*turned(a, off)) for a in steps)
+        rep.line(worst <= tol, f"teeth through one pitch, centres {off:+.2f} mm: overlap {worst:.4f} mm3")
+    close = max(overlap(*turned(a, -.9)) for a in steps)
+    rep.line(close > .5, f"control: centres 0.9 mm too close must collide, and do ({close:.1f} mm3)")
+    worst = 0
+    for k in range(24):
+        r, d = turned(15.0 * k + .7 * k)
+        worst = max(worst, overlap(r, fixed), overlap(d, case), overlap(press.rotate((0, 0, 15.7 * k)), fixed + r))
+    rep.line(worst <= tol, f"ring, pinion and push knob through a full turn inside the case: overlap {worst:.3f} mm3")
+    ahead = ring.rotate((0, 0, 4.0))
+    v = overlap(ahead, M["push_knob"])
+    rep.line(v > 1, f"control: the ring cannot turn 4 degrees without taking the push knob with it ({v:.0f} mm3)")
+    rep.line(True, f"{p.ring_teeth}:{p.pinion_teeth} teeth, {p.ring_teeth / p.pinion_teeth:.2f} motor turns for each knob turn")
 
-    print("\n5. Teeth")
-    for e in (.1, .5, .9):
-        v = max(overlap(gear.rotate((0, 0, t)), pinion_at(p.centre0 + e, t))
-                for t in np.linspace(0, step, 24, endpoint=False))
-        rep.line(v <= tol, f"one tooth in 24 steps, centres +{e}: overlap {v:.4f} mm3")
-    v = max(overlap(gear.rotate((0, 0, t)), pinion_at(p.centre0 - .3, t)) for t in np.linspace(0, step, 6))
-    rep.line(v > tol, f"control: centres 0.3 too close must collide, and does ({v:.1f} mm3)")
-    lo, hi = p.teeth_bot + p.tooth_tip_chamfer, p.teeth_top - p.tooth_tip_chamfer
-    def engaged(d):
-        return min(hi, p.ring_face - d) - max(lo, -d)
-    low = min(engaged(d) for d in drops if d >= 0)
-    rep.line(low >= p.ring_face - .81 and engaged(-p.knob_lift) >= 10,
-             f"face width in mesh: {engaged(0):.1f} mm at rest, {engaged(p.brake_travel):.1f} at full press, "
-             f"{low:.1f} at the lowest check, {engaged(-p.knob_lift):.1f} at full lift (chamfered ends not counted)")
-    park = min(gear.rotate((0, 0, t)).min_gap(pinion_at(p.centre0 + p.slide_max, 0), 10)
-               for t in np.linspace(0, step, 8))
-    rep.line(park > .5, f"parked at +{p.slide_max:g}: teeth are {park:.2f} mm apart")
+    print("\n5. Putting it together: each half slides in from its own side, with ring, motor and knob in place")
+    inside = join([M["knob"], M["push_knob"], ring, drive, M["motor"], M["tube"]])
+    for n, s in (("case_left", -1), ("case_right", 1)):
+        worst = max(overlap(M[n].translate((s * d, 0, 0)), inside) for d in (.5, 2, 5, 10, 15, 20, 30, 45, 60))
+        rep.line(worst <= tol, f"{n}: overlap on the way in {worst:.3f} mm3")
+    g = (p.push_r + .3 - p.ridge_r) - p.knob_d / 2
+    rep.line(g > 1, f"the ring passes over the bike's knob with {g:.1f} mm to spare a side")
 
-    print("\n6. Space round the knob")
-    still = slide + fixed
-    zone = m3.Manifold.cylinder(300, p.keepout_r, p.keepout_r, 256).translate((0, 0, p.plate_top + 3.6))
-    v = overlap(still, zone)
-    rep.line(v <= tol, f"nothing fixed (pinion apart) within {p.keepout_r:g} mm of the axis above z "
-                       f"{p.plate_top + 3.6:.1f}: {v:.3f} mm3")
-    swept = [gear.translate((0, 0, -d)) for d in drops]
-    low_gear = swept[-1]
-    screws = join(M[n] for n in names if n.startswith(("motor_screw", "motor_washer")))
-    want = [("arm of the bearing post", min(gap(g, M["bearing_post"]) for g in swept), 4.0),
-            ("guard", min(gap(g, M["mesh_guard"]) for g in swept), 2.5),
-            ("housing plate, gear at the lowest check", gap(low_gear, M["motor_housing"]), 9.5),
-            ("pinion teeth, from the hub, teeth set 0.1 mm from tight",
-             gap(M["hub_half_a"] + M["hub_half_b"], pinion_at(p.centre0 + .1, 0)), 1.2),
-            ("motor screws, gear at the lowest check", gap(low_gear, screws), 6.0),
-            ("frame tube, knob group at the lowest check",
-             gap(knob.translate((0, 0, -p.drop)), M["tube"]), p.min_gap)]
-    for t, g, need in want:
-        rep.line(g >= need, f"gap to {t}: {g:.2f} mm (needs {need:g})")
+    print("\n6. Knees and hands")
+    bb = case.bounding_box()
+    rep.line(bb[3] <= p.shell_r + .1, f"at the knob the case reaches {bb[3]:.1f} mm from the centre line; the bare knob reaches {p.knob_d / 2:.1f}")
+    print(f"      Beside the motor it reaches {p.body_half:.1f} mm; the tube reaches {p.tube_w / 2:.1f}")
+    print(f"      The red knob stands {p.push_top:.0f} mm above the bike's knob. The case runs from y {bb[1]:.0f} to {bb[4]:.0f}")
+    hand = to_manifold(to_trimesh(q.box(-90, 90, -45, 45, p.push_top, p.push_top + 20)))
+    worst = 0
+    for a in range(0, 180, 30):
+        worst = max(worst, max(overlap(hand.rotate((0, 0, a)).translate((0, 0, -float(h))), fixed) for h in np.linspace(5, p.brake_travel + 5, 4)))
+    rep.line(worst <= tol, f"flat hand, 180 x 90 mm, 6 directions, pressed {p.brake_travel + 5:g} mm: overlap with the case {worst:.3f} mm3")
 
-    print("\n7. Fixed parts")
-    for centre in (p.centre0 + p.slide_min, p.centre0 + p.slide_max):
-        s = slide.translate((centre - c0, 0, 0))
-        v = overlap(s, fixed) + overlap(pin.translate((centre - c0, 0, 0)), fixed)
-        rep.line(v <= tol, f"motor, post and guard slid to {centre:g}: overlap with the mount {v:.3f} mm3")
-    sweep = max(overlap(pinion_at(c0, a), still) for a in range(0, 360, 10))
-    rep.line(sweep <= tol, f"pinion, its screws and bearing turn freely: overlap {sweep:.3f} mm3")
-    ears = M["motor_housing"] ^ m3.Manifold.cube((p.ear_t + .5, 200, 90)).translate((p.x_ear, -100, -140))
-    for t, b, need in (("housing ears", ears, 4), ("saddle", M["frame_saddle"], 4)):
-        g = gap(M["support_brace"], b)
-        rep.line(g >= need, f"brace to {t}: {g:.2f} mm (needs {need})")
-    lowest = gap(knob.translate((0, 0, -p.drop)), fixed)
-    rep.line(lowest >= p.min_gap, f"tube slope {p.tube_tilt:+g} degrees: lowest knob position to the tube, straps and "
-             f"mount {lowest:.2f} mm (needs {p.min_gap:g})")
+    print("\n7. Screws: each needs solid plastic to bite in, clear of everything inside")
+    for y, z in q.case_screws():
+        hole = to_manifold(to_trimesh(q.cyl(p.screw_tap / 2 + 1.6, (0.1, y, z), (1, 0, 0), 9)))
+        solid = overlap(hole, M["case_right"]) / (math.pi * ((p.screw_tap / 2 + 1.6) ** 2 - (p.screw_tap / 2) ** 2) * 9)
+        head = to_manifold(to_trimesh(q.cyl(p.screw_head / 2, (-9, y, z), (1, 0, 0), 2.8)))
+        rep.line(solid > .97 and overlap(head, fixed + ring + drive) < tol, f"screw at y {y:.0f}, z {z:.0f}: {100 * solid:.0f}% of a 1.6 mm wall round the thread")
 
-    print("\n8. A loose jaw cannot drop through the gear bore beside the knob")
-    for s in p.jaw_sizes:
-        k = max(45, s - 3)
-        need = jaw_escape(s, k / 2)
-        rep.line(need > .3, f"jaw {s} with a {k} mm knob: too thick by at least {need:.2f} mm in every position")
-
-    check_hands(rep, M, still, pin, pinion_at)
-
-    print("\n11. Electronics box")
+    print("\n8. Electronics box")
     base, lid = (to_manifold(to_trimesh(w)) for w in (q.electronics_box(), q.electronics_lid()))
     v = overlap(base, lid)
     rep.line(v <= tol, f"lid on box: overlap {v:.3f} mm3")
@@ -201,60 +167,4 @@ def check_fit(rep, items):
         v = overlap(m, base + lid)
         rep.line(v <= tol, f"room for {name}: overlap {v:.3f} mm3")
 
-    moving = sum(M[i.name].volume() for i in items if i.group == "knob" and i.printed) * .00127
-    steel = sum(M[i.name].volume() for i in items if i.group == "knob" and not i.printed and not i.bike) * .0078
-    print(f"\nAdded to the knob: {moving:.0f} g of plastic if solid, {steel:.0f} g of screws and nuts "
-          f"(the slicer's weights are lower)")
-
-
-def check_hands(rep, M, still, pin, pinion_at):
-    """A hand is not part of the model, so stand-ins are swept through the brake stroke."""
-    tol = p.overlap_tol
-    print("\n9. The rider's hand")
-    top, steps = p.cap_top, np.arange(-p.knob_lift, p.drop + .01, 2.5)
-    fixed = still + pin
-    high = fixed.bounding_box()[5]
-    rep.line(high <= p.fixed_top + .01, f"highest fixed point z {high:.2f}; palm at z {top - p.drop:.1f} at the lowest check")
-    slab = m3.Manifold.cube((180, 90, 20), True).translate((0, 0, top + 10))
-    worst = max(overlap(slab.translate((sx, sy, -d)).rotate((0, 0, a)), fixed)
-                for d in steps for a in range(0, 180, 30) for sx in (-40, 0, 40) for sy in (-25, 25))
-    rep.line(worst <= tol, f"flat hand, 180 x 90 mm, 6 directions, 6 offsets, down {p.drop:g} mm: overlap {worst:.3f} mm3")
-    # fingers drooping 15 degrees outside the cap, out to 110 mm
-    r, fall = p.cap_r, (110 - p.cap_r) * np.tan(np.radians(15))
-    droop = m3.Manifold.cylinder(fall, 110, r, 128).translate((0, 0, top - fall)) - m3.Manifold.cylinder(
-        fall + 1, 110 - .1, r - .1, 128).translate((0, 0, top - fall - .5))
-    down = [d for d in steps if d <= p.brake_travel]
-    worst = max(overlap(droop.translate((0, 0, -d)), fixed) for d in down)
-    rep.line(worst <= tol, f"fingers drooping 15 degrees, full {p.brake_travel:g} mm press: overlap {worst:.3f} mm3")
-    grip = m3.Manifold.cylinder(25, r + 16, r + 16, 128) - m3.Manifold.cylinder(25, r, r, 128)
-    grip = grip.translate((0, 0, top - 25))
-    worst = max(overlap(grip.translate((0, 0, -d)), fixed) for d in down)
-    g = gap(grip, fixed)
-    rep.line(worst <= tol and g >= 15, f"fingers 16 mm thick and 25 mm deep round the cap: overlap {worst:.3f} mm3 over "
-             f"the press, gap {g:.1f} mm at rest")
-
-    print("\n10. Collar stuck: gear, hub and jaws held still while the cap pushes the knob down")
-    moves = M["knob"] + M["palm_cap"]
-    collar = join(m for n, m in M.items() if n.startswith(("ring_gear", "hub_", "jaw_")))
-    for at in (0.0, p.brake_travel / 2):
-        rest = collar.translate((0, 0, -at)) + fixed
-        v = max(overlap(moves.translate((0, 0, -d)), rest) for d in np.arange(at, p.brake_travel + 2.01, 1))
-        rep.line(v <= tol, f"stuck at {-at:+g} mm: knob and cap go on to -{p.brake_travel + 2:g} mm, overlap {v:.3f} mm3")
-    up = overlap(M["palm_cap"].translate((0, 0, 3)), collar)
-    rep.line(up > 1, f"control: the cap cannot lift 3 mm without bending its legs ({up:.1f} mm3)")
-    print("      Drawing only. The friction of the jaws on the knob still has to be overcome. Test it.")
-
-
-def jaw_escape(size, knob_r):
-    """Smallest interference over all positions, jaw outline against bore and knob (both round)."""
-    sec = to_manifold(to_trimesh(q.jaw(size))).slice((p.ring_face + p.knob_top_z) / 2 + 3)
-    poly = np.concatenate([np.asarray(c) for c in sec.to_polygons()])
-    a, b = poly, np.roll(poly, -1, axis=0)
-    t = np.linspace(0, 1, 30)[:, None, None]
-    edge = (a + (b - a) * t).reshape(-1, 2)
-    best = 1e9
-    for x in np.arange(-12, 12, .1):
-        for y in np.arange(0, 12, .2):       # turning about the axis adds nothing: both are round
-            r = np.hypot(edge[:, 0] + x, edge[:, 1] + y)
-            best = min(best, max(r.max() - p.bore_r, knob_r - r.min()))
-    return best
+    print(f"\nAdded to the bike's knob: about {M['push_knob'].volume() * .00127:.0f} g if solid")

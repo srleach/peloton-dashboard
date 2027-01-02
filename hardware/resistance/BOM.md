@@ -1,14 +1,27 @@
-# Parts to buy or find, draft 1
+# Parts to buy or find, draft 2
 
 Printed parts are not listed here. For wiring, see [ELECTRONICS.md](ELECTRONICS.md).
 
-**Do not buy everything now.** Print the gauges and measure the knob, brake and frame first. Those results can change the mechanical parts.
+## The short list: nothing to buy
 
-- Counts come from the draft 1 design and include no spares. Buy a few extra screws and nuts.
-- Nothing has been assembled yet. Check each screw length against the printed part.
+For the mechanical parts and the first bench tests:
+
+| Qty | Part | Where it comes from |
+|---|---|---|
+| 1 | NEMA 17 stepper and its cable | Old 3D printer |
+| 7 | M3 x 16 screws (14 to 18 works) | Old 3D printer. They join the case and cut their own thread |
+| up to 4 | M3 set screws, optional | The printer's belt pulleys. For a loose red knob or pinion |
+| 1 | Grip strip, about 1.5 mm thick | Old inner tube, rubber mat or cloth tape. Lines the tube clamp |
+| 1 | PETG, about 500 g | Two colours if you want a red knob |
+| 1 each | ESP32, stepper driver on its daughter board, USB-C PD trigger and charger | You have or planned these. See the note in [ELECTRONICS.md](ELECTRONICS.md#0-first-bench-tests-with-nothing-bought) |
+
+No bearings, nuts, straps or belts are used.
+
+**Everything below is for the full electronics plan.** Do not buy it before the bench tests work.
+
 - **[A]** means assumed or not confirmed.
 
-## Buy first: to measure and test
+## Useful for measuring and testing
 
 | Qty | Part | Size | Check |
 |---|---|---|---|
@@ -23,18 +36,17 @@ Printed parts are not listed here. For wiring, see [ELECTRONICS.md](ELECTRONICS.
 
 | Qty | Part | Needed | What to check |
 |---|---|---|---|
-| 1 | Stepper motor | NEMA 17: 42.3 mm square, holes 31 mm apart, M3, body 34 to 48 mm long | See below |
+| 1 | Stepper motor | NEMA 17: 42.3 mm square, holes 31 mm apart, M3, body 20 to 48 mm long | See below |
 | 1 | Motor cable | Four wires, plug to fit the motor | No cuts. Plug is a tight fit. Wire order differs between makers |
 | 1 | Driver module | A4988, DRV8825, TMC2208 or TMC2209, as a plug-in module | Many printers have drivers soldered down. Read the chip name and the two sense resistors |
-| 1 | Bearing, if it has one | 625: 5 x 16 x 5 mm | Spins quietly, no grit, no play. They cost little: buy new if unsure |
-| - | GT2 belt and pulleys | **Not used in draft 1** | Keep them. Belt drive is the fallback |
+| - | GT2 pulleys | Only their set screws | The belt is not used |
 
 Do not reuse the printer's power supply without checking it. Many are 24 V. This design is for 12 V.
 
 ### Motor checks
 
 1. **Size.** Measure the body, hole spacing and boss (22 mm wide, 2 mm high).
-2. **Shaft.** 5 mm across. At least 20 mm must stick out; the design assumes 24 mm. Round or flat decides which pinion to print. One seller lists the Creality 42-40 with a [24 mm D shaft](https://grobotronics.com/creality-3d-42-40-stepper-motor.html?sl=en) **[A]**.
+2. **Shaft.** 5 mm across. At least 15 mm must stick out; the design assumes 24 mm. Round or flat decides which pinion to print. One seller lists the Creality 42-40 with a [24 mm D shaft](https://grobotronics.com/creality-3d-42-40-stepper-motor.html?sl=en) **[A]**.
 3. **Pulley.** Some are pressed on. Use a puller. Do not hammer the shaft.
 4. **Coils.** Two pairs, each a few ohms and within 10% of each other. No connection between pairs, or from any wire to the case. A coil of about 1 to 5 ohm is normal. About 30 ohm is a high-voltage motor and will be weak here.
 5. **Feel.** With no wires touching, it turns with light, even clicks. Short one pair: it gets stiffer. Any grinding or side play means reject it.
@@ -84,55 +96,14 @@ Wait until the screen's plug and current are measured.
 | 0 or 1 | USB isolator | Full speed, 12 Mbps. 500 mA on the device side, or its own 5 V input | Recommended with the shared supply |
 | 1 set | Wire | 0.75 mm2 for the 12 V tap | |
 
-## Mechanical
+## Electronics box, if you print it
 
-| Qty | Part | Size | Check |
-|---|---|---|---|
-| 1 | Bearing | 625-2RS or 625ZZ, [5 x 16 x 5 mm](https://uk.rs-online.com/web/p/products/6189878) | The pocket is 16.05 mm. Do not hammer it in |
-| 1 | Rubber sheet | 3 mm, about 150 x 150 mm | Under the saddle and brace foot |
-| 1 | Foam tape, double-sided | 1 mm, strong type, about 60 x 60 mm | Holds the palm cap on the knob |
-| 1 | TPU filament or rubber sheet | 2 mm, for three jaw pads | |
-| 2 | Hose clamps, stainless, or cam straps | 20 mm wide. Length to suit the frame tube | Measure round the tube **and** saddle. Cover sharp ends |
-| 1 | Safety tether | Steel cable or nylon strap to fit a 6 mm hole | Round the frame, separate from the straps |
-| 1 | Dry PTFE lubricant | Plastic-safe | Keep it off the jaws, pads and flywheel |
-| 1 | PETG filament, or ASA for the motor housing | 1 kg | Check the sliced weights first |
-
-## Screws and nuts
-
-Steel, metric. No heat-set inserts are used.
-
-| Qty | Screw | Where |
+| Qty | Part | Where |
 |---|---|---|
-| 8 | M3 x 20 socket head | Hub to ring gear |
-| 2 | M3 x 8 set screw | Pinion to motor shaft |
-| 4 | M3 x 10 | Motor to housing |
-| 2 | M3 x 30 | Guard to bearing post |
-| 4 | M3 x 12 | Electronics box lid |
-| 3 | M4 x 8 set screw, **cup point** | Jaws. Buy three each of M4 x 6 and x 10 too |
-| 2 | M4 x 25 | Bearing post to housing. 20 mm is too short for a washer and a nylock |
-| 1 | M5 x 16 button head | Bearing pin. 16 mm long under the head |
-| 2 | M5 x 30, **hex head** | Saddle to housing. The head sits in a hex pocket. Length depends on tube width |
-| 2 | M5 x 25 button head | Brace ends |
+| 4 | M3 x 12 screw | Lid |
+| 4 | M3 nut, plain | Slots under the lid |
 
-| Qty | Nut or washer | Where |
-|---|---|---|
-| 8 | M3 nylock | Ring gear |
-| 2 | M3 nut, plain (2.4 mm) | Pinion. A nylock does not fit |
-| 2 | M3 nut, plain | Guard recess, 3 mm deep |
-| 4 | M3 nut, plain | Box lid. The slot is 3 mm high |
-| 3 | M4 nut, plain (3.2 mm) | Jaws. The pocket is 3.6 mm, so a nylock does not fit |
-| 2 | M4 nylock | Bearing post |
-| 1 | M5 nut, plain, 4 mm thick (DIN 934) | Bearing pin. The pocket is 4.9 mm deep |
-| 4 | M5 nylock | Saddle and brace |
-| 4 | M3 washer, 7 mm across, 0.5 mm thick | Motor slots |
-| 2 | M4 washer | Post slots |
-| 2 | M5 washer, **10 mm across** | Saddle bolts, under the nuts on the housing. A large one lands on a rib and sits crooked |
-| 1 | M5 washer, large | Brace slot |
-
-- Hold the boards in the box with cable ties, or M3 screws through the slots.
-- Plain nuts can work loose. Put a paint mark across each one, and check the marks before every ride.
-- Avoid liquid thread-lock. Some types crack plastics.
-- **Jaw screws:** tighten a little at a time, with a short key held near its bend. About 0.05 N.m is plenty. Too tight can crack the hub, and it also stops the knob sliding through a stuck collar. Use the length that ends below the hub's outer surface at all three jaws.
+Hold the boards with cable ties, or M3 screws through the slots.
 
 ## Not confirmed
 
@@ -141,4 +112,4 @@ Steel, metric. No heat-set inserts are used.
 - The tablet's port type on this bike.
 - The printer motor's current rating and shaft.
 - No prices or stock were checked.
-- These sources were read only as search extracts: the Creality motor listings, the 625 bearing listing and the TVS listing.
+- These sources were read only as search extracts: the Creality motor listings and the TVS listing.
